@@ -1,9 +1,11 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -442,3 +444,61 @@ func min(a, b int) int {
 }
 
 var _ = model.Modules
+
+// Таблица панели: список устройств отдаёт подсказки (CPU, RAM, свободное место,
+// пользователь, RustDesk, город, владелец) одним запросом — панель не должна
+// обращаться к API по числу устройств.
+func TestDeviceListHints(t *testing.T) {
+	srv, st := newTestServer(t)
+	addUser(t, st, "boss", "secret-word-1", "operator")
+	session, csrf := loginAs(t, srv, "boss", "secret-word-1")
+
+	d, err := st.NewDevice(store.Device{AgentUUID: "u1", Source: "agent", Code: "KR-HINT", State: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetHardwareModule(d.ID, "cpu", []byte(`{"name":"Xeon E5-2666 v3","cores":10,"logical":10,"speed_mhz":2900}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetHardwareModule(d.ID, "memory", []byte(`{"total_mb":16384,"used_mb":7168,"slots":[]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetHardwareModule(d.ID, "disks", []byte(`[{"name":"NVMe","serial":"W5D8","size_mb":242688,"free_mb":22528,"type":"ssd","system":true}]`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetHardwareModule(d.ID, "rustdesk", []byte(`{"id":"1111111111","version":"1.2.6"}`)); err != nil {
+		t.Fatal(err)
+	}
+	def, _ := st.AddFieldDef(store.FieldDef{Name: "владелец", Type: "person"})
+	p, _ := st.NewPerson(store.Person{Name: "Матвей"})
+	if err := st.SetFieldValue(store.FieldValue{DeviceID: d.ID, FieldDefID: def.ID,
+		Value: strconv.FormatInt(p.ID, 10), UpdatedBy: "boss", UpdatedAt: "2026-12-02T10:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+
+	w := getAs(t, srv, "/api/v1/devices", session)
+	if w.Code != 200 {
+		t.Fatalf("code %d body %s", w.Code, w.Body.String())
+	}
+	var out struct {
+		Devices []store.Device              `json:"devices"`
+		Hints   map[string]store.DeviceHint `json:"hints"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	h, ok := out.Hints[strconv.FormatInt(d.ID, 10)]
+	if !ok {
+		t.Fatalf("hints не отдаёт устройство %d: %s", d.ID, w.Body.String())
+	}
+	if h.CPU != "Xeon E5-2666 v3" || h.FreeMB != 22528 || h.MemoryMB != 16384 {
+		t.Fatalf("подсказка железа %+v", h)
+	}
+	if h.RustdeskID != "1111111111" {
+		t.Fatalf("rustdesk %+v", h)
+	}
+	if h.Owner != "Матвей" {
+		t.Fatalf("владелец из справочника: %+v", h)
+	}
+	_ = csrf
+}

@@ -118,6 +118,7 @@ type Store interface {
 	CountDevices() (int, error)
 	AllCodes() ([]string, error)
 	ListDevices(filter Filter) ([]Device, int, error)
+	DeviceHints(ids []int64) (map[int64]DeviceHint, error)
 
 	AddCredential(Credential) error
 	CredentialByKeyID(keyID string) (Credential, error)

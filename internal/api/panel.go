@@ -87,7 +87,18 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, toAPI(err))
 		return
 	}
-	WriteJSON(w, r, map[string]any{"devices": list, "total": total, "fields": defs})
+	// подсказки таблицы: CPU, память, свободное место, пользователь, RustDesk,
+	// город и владелец — одним пакетом на весь список, не по устройству
+	ids := make([]int64, len(list))
+	for i := range list {
+		ids[i] = list[i].ID
+	}
+	hints, err := s.st.DeviceHints(ids)
+	if err != nil {
+		WriteError(w, r, toAPI(err))
+		return
+	}
+	WriteJSON(w, r, map[string]any{"devices": list, "total": total, "fields": defs, "hints": hints})
 }
 
 func intQuery(v string) int {
