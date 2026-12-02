@@ -1107,7 +1107,9 @@ func main() {
     switch os.Args[1] {
     case "serve": serve()
     case "admin": adminAdd()      // krot admin add <login> <viewer|operator>, password via KROT_PASSWORD env
-    case "keygen": keygen()       // --dir, roles root|config|release
+    case "keygen": keygen()       // --dir, roles root|config|release; root goes to
+                                  // /root/.secrets/krot (0600, outside the container),
+                                  // config/release to /var/lib/krot/keys
     case "sign":  sign()          // --role config --in config.json --out config.sig
     case "verify": verify()       // --role config --in config.json --sig config.sig --trust root.json
     case "publish": publish()      // --config config.json --author <login>
