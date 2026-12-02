@@ -108,6 +108,13 @@ func loadKeyring() *keys.Keyring {
 		}
 		return k
 	}
+	// публичного root.json достаточно: ключи ролей и подписи root в нём
+	if b, err := os.ReadFile(filepath.Join(dataDir(), "root.json")); err == nil {
+		k, err := keys.Load(b)
+		if err == nil {
+			return k
+		}
+	}
 	pub, err := os.ReadFile(filepath.Join(dataDir(), "root.pub"))
 	if err != nil {
 		fatal(fmt.Errorf("нужен root-ключ: krot keygen root"))
@@ -176,8 +183,16 @@ func checkCmd(args []string) {
 		os.Exit(2)
 	}
 	role, file, sig := args[0], args[1], strings.TrimSpace(args[2])
-	if sig == "@stdin" {
-		b, err := io.ReadAll(os.Stdin)
+	// подпись задаётся строкой, файлом (@файл) или stdin (@-)
+	if strings.HasPrefix(sig, "@") {
+		path := strings.TrimPrefix(sig, "@")
+		var b []byte
+		var err error
+		if path == "-" {
+			b, err = io.ReadAll(os.Stdin)
+		} else {
+			b, err = os.ReadFile(path)
+		}
 		if err != nil {
 			fatal(err)
 		}

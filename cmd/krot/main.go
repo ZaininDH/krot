@@ -63,7 +63,7 @@ func usage() {
   sign <key> <file>                   подпись Ed25519
   verify <key> <file> <sig>           проверка подписи
   authorize <config|release>           root подписывает ключ роли
-  check <role> <file> <sig>           проверка цепочки по root.json
+  check <role> <file> <sig|@файл>       проверка цепочки по root.json
   publish <file> [<file.sig>]         публикация в публичный репозиторий
   export <file>                       выгрузить устройства, credential, историю
   import <file>                       загрузить выгрузку
