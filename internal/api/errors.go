@@ -1,0 +1,117 @@
+package api
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/ZaininDH/krot/internal/model"
+)
+
+// APIError — один из десяти кодов spec §9. code стабилизирован (ASCII),
+// message — по-русски: агент разбирает code, человек читает message.
+type APIError struct {
+	Code    string
+	HTTP    int
+	Message string
+}
+
+var (
+	ErrInvalidJSON        = APIError{"invalid_json", 400, "тело не прошло разбор"}
+	ErrUnknownDevice      = APIError{"unknown_device", 404, "credential нет в базе"}
+	ErrDevicePending      = APIError{"device_pending", 403, "одобрения нет"}
+	ErrDeviceBlocked      = APIError{"device_blocked", 403, "машина заблокирована"}
+	ErrCredentialExpired  = APIError{"credential_expired", 401, "credential отозван"}
+	ErrCredentialMismatch = APIError{"credential_mismatch", 403, "credential другого устройства"}
+	ErrFieldValidation    = APIError{"field_validation", 422, "значение не проходит тип поля"}
+	ErrRateLimited        = APIError{"rate_limited", 429, "превышен лимит"}
+	ErrBodyTooLarge       = APIError{"body_too_large", 413, "тело больше 1 MiB"}
+	ErrReleaseUnavailable = APIError{"release_unavailable", 503, "канал не читается"}
+)
+
+// Codes — все десять; тест сверяет, что список не растёт.
+var Codes = []APIError{ErrInvalidJSON, ErrUnknownDevice, ErrDevicePending, ErrDeviceBlocked,
+	ErrCredentialExpired, ErrCredentialMismatch, ErrFieldValidation, ErrRateLimited,
+	ErrBodyTooLarge, ErrReleaseUnavailable}
+
+// Error: APIError — это и код ответа, и error: обработчик返回 error,
+// запись ответа приводит к нему.
+func (e APIError) Error() string { return e.Code }
+
+// toAPI приводит произвольную ошибку к коду. Внутренние ошибки store
+// отображаются в invalid_json с текстом причины (spec §9).
+func toAPI(err error) APIError {
+	if e, ok := err.(APIError); ok {
+		return e
+	}
+	return ErrInvalidJSON.WithMessage(err.Error())
+}
+
+// WithMessage возвращает копию с человеческим сообщением (причина блока,
+// имя поля, строка справочника).
+func (e APIError) WithMessage(msg string) APIError {
+	e.Message = msg
+	return e
+}
+
+// WriteError пишет {"error":{"code":…,"message":…,"request_id":…}} и
+// заголовок X-Request-Id (spec §9).
+func WriteError(w http.ResponseWriter, r *http.Request, e APIError) {
+	body, _ := json.Marshal(map[string]map[string]string{
+		"error": {"code": e.Code, "message": e.Message, "request_id": RequestID(r)},
+	})
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("X-Request-Id", RequestID(r))
+	w.WriteHeader(e.HTTP)
+	w.Write(body)
+}
+
+// WriteJSON — успешный ответ; код 200, тот же X-Request-Id.
+func WriteJSON(w http.ResponseWriter, r *http.Request, v any) {
+	body, err := json.Marshal(v)
+	if err != nil {
+		WriteError(w, r, ErrInvalidJSON.WithMessage("сервер не смог собрать ответ: "+err.Error()))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("X-Request-Id", RequestID(r))
+	w.WriteHeader(200)
+	w.Write(body)
+}
+
+// DecodeStrict разбирает тело: неизвестное поле — ошибка, тело больше
+// MaxBody — 413. Возвращает исходные байты: sha256 снимка считается по ним.
+func DecodeStrict(w http.ResponseWriter, r *http.Request, target any) ([]byte, bool) {
+	raw, err := readBody(r)
+	if err != nil {
+		WriteError(w, r, ErrBodyTooLarge)
+		return nil, false
+	}
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(target); err != nil {
+		WriteError(w, r, ErrInvalidJSON.WithMessage(err.Error()))
+		return nil, false
+	}
+	return raw, true
+}
+
+func readBody(r *http.Request) ([]byte, error) {
+	defer r.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(r.Body, int64(model.MaxBody)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > model.MaxBody {
+		return nil, errTooLarge
+	}
+	return raw, nil
+}
+
+// errTooLarge — тело превысило лимит; API отображает в 413.
+var errTooLarge = errorString("body too large")
+
+type errorString string
+
+func (e errorString) Error() string { return string(e) }

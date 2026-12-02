@@ -116,11 +116,13 @@ type Store interface {
 	Link(id, target int64) error
 	Unlink(id int64) error
 	CountDevices() (int, error)
+	AllCodes() ([]string, error)
 	ListDevices(filter Filter) ([]Device, int, error)
 
 	AddCredential(Credential) error
 	CredentialByKeyID(keyID string) (Credential, error)
 	RevokeCredential(keyID string, at string) error
+	CredentialByDevice(deviceID int64) (Credential, error)
 
 	AddFingerprint(deviceID int64, canonical, hash string) error
 	DeviceByFingerprintHash(hash string) (Device, bool, error)
@@ -142,16 +144,19 @@ type Store interface {
 
 	NewPerson(Person) (Person, error)
 	ListPeople() ([]Person, error)
+	PersonByID(id int64) (Person, error)
 	UpdatePerson(Person) error
 	DeletePerson(id int64) error
 	NewLocation(Location) (Location, error)
 	ListLocations() ([]Location, error)
+	LocationByID(id int64) (Location, error)
 	UpdateLocation(Location) error
 	DeleteLocation(id int64) error
 
 	NewUser(login, hash, role string) (PanelUser, error)
 	ListUsers() ([]PanelUser, error)
 	UserByLogin(login string) (PanelUser, error)
+	UserByID(id int64) (PanelUser, error)
 	UpdateUserRole(id int64, role string) error
 	UpdateUserPassword(id int64, hash string) error
 	DeleteUser(id int64) error
@@ -202,10 +207,10 @@ type Summary struct {
 }
 
 type CityCount struct {
-	City   string `json:"city"`
-	Room   string `json:"room"`
-	Count  int    `json:"count"`
-	Kind   string `json:"kind"`
+	City  string `json:"city"`
+	Room  string `json:"room"`
+	Count int    `json:"count"`
+	Kind  string `json:"kind"`
 }
 
 type Offline struct {
@@ -217,8 +222,8 @@ type Offline struct {
 
 // Ошибки уровня хранилища. API отображает их в коды spec §9.
 var (
-	ErrDuplicate   = errors.New("duplicate")
-	ErrNotFound    = errors.New("not found")
+	ErrDuplicate    = errors.New("duplicate")
+	ErrNotFound     = errors.New("not found")
 	ErrNotDeletable = errors.New("row is referenced")
 )
 

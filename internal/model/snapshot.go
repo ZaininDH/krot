@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"regexp"
 	"sort"
 	"strconv"
@@ -29,20 +30,20 @@ type ModuleError struct {
 }
 
 type Base struct {
-	Hostname   string `json:"hostname"`
-	OSName     string `json:"os_name"`
-	OSBuild    string `json:"os_build"`
-	Arch       string `json:"arch"`
-	UptimeSec  int64  `json:"uptime_sec"`
-	LoggedUser string `json:"logged_user"`
+	Hostname    string `json:"hostname"`
+	OSName      string `json:"os_name"`
+	OSBuild     string `json:"os_build"`
+	Arch        string `json:"arch"`
+	UptimeSec   int64  `json:"uptime_sec"`
+	LoggedUser  string `json:"logged_user"`
 	ConsoleUser string `json:"console_user"`
 }
 
 type CPU struct {
-	Name    string `json:"name"`
-	Cores   int    `json:"cores"`
-	Logical int    `json:"logical"`
-	SpeedMHz int   `json:"speed_mhz"`
+	Name     string `json:"name"`
+	Cores    int    `json:"cores"`
+	Logical  int    `json:"logical"`
+	SpeedMHz int    `json:"speed_mhz"`
 }
 
 type Slot struct {
@@ -78,12 +79,12 @@ type GPU struct {
 }
 
 type Disk struct {
-	Name     string `json:"name"`
-	Serial   string `json:"serial"`
-	SizeMB   int64  `json:"size_mb"`
-	FreeMB   int64  `json:"free_mb"`
-	Type     string `json:"type"`
-	System   bool   `json:"system"`
+	Name   string `json:"name"`
+	Serial string `json:"serial"`
+	SizeMB int64  `json:"size_mb"`
+	FreeMB int64  `json:"free_mb"`
+	Type   string `json:"type"`
+	System bool   `json:"system"`
 }
 
 type Monitor struct {
@@ -112,9 +113,9 @@ type RustDesk struct {
 }
 
 type User struct {
-	Name     string `json:"name"`
+	Name      string `json:"name"`
 	LastLogon string `json:"last_logon"`
-	IsAdmin  bool   `json:"is_admin"`
+	IsAdmin   bool   `json:"is_admin"`
 }
 
 // Snapshot — разобранный репорт. Payload и SHA256 вычисляются из
@@ -136,6 +137,7 @@ type Snapshot struct {
 	RustDesk     RustDesk      `json:"rustdesk"`
 	Users        []User        `json:"users"`
 
+	Body    []byte `json:"-"` // канонические байты тела
 	Payload []byte `json:"-"` // gzip тела
 	SHA256  string `json:"-"`
 }
@@ -195,6 +197,7 @@ func DecodeSnapshot(body []byte) (*Snapshot, error) {
 	if err := zw.Close(); err != nil {
 		return nil, err
 	}
+	s.Body = append([]byte(nil), body...)
 	s.Payload = buf.Bytes()
 	s.SHA256 = fmt.Sprintf("%x", sha256.Sum256(body))
 	return &s, nil
@@ -384,4 +387,28 @@ func scalar(v any) string {
 		b, _ := json.Marshal(x)
 		return string(b)
 	}
+}
+
+// Gunzip разжимает payload снимка: diff сравнивает канонические тела.
+func Gunzip(payload []byte) ([]byte, error) {
+	zr, err := gzip.NewReader(bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	defer zr.Close()
+	return io.ReadAll(zr)
+}
+
+// ModuleBody возвращает тело модуля из тела снимка; «модуль не собран» —
+// ok == false, это не то же самое, что пустой модуль (spec §18).
+func (s *Snapshot) ModuleBody(mod string) ([]byte, bool) {
+	var generic map[string]json.RawMessage
+	if json.Unmarshal(s.Body, &generic) != nil {
+		return nil, false
+	}
+	b, ok := generic[mod]
+	if !ok {
+		return nil, false
+	}
+	return b, true
 }

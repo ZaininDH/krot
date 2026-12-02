@@ -106,10 +106,28 @@ func scanInto(sc interface{ Scan(...any) error }, d *Device) error {
 
 // Summary — сводка: машины по городам и помещениям, offline-лист, события
 // «machine left office», доля машин без данных 24+ ч (spec §5.8).
+// AllCodes — все занятые коды: проверка занятости и близости при выдаче.
+func (s *sqlStore) AllCodes() ([]string, error) {
+	rows, err := s.query("SELECT code FROM device ORDER BY code")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 func (s *sqlStore) Summary() (Summary, error) {
 	var sm Summary
 	rows, err := s.query("SELECT l.city, l.room, l.kind, COUNT(*) FROM location l " +
-		"JOIN field_value fv ON fv.field_def_id IN (SELECT id FROM field_def WHERE type = 'location') "+
+		"JOIN field_value fv ON fv.field_def_id IN (SELECT id FROM field_def WHERE type = 'location') " +
 		"AND CAST(fv.value AS INTEGER) = l.id GROUP BY l.city, l.room, l.kind ORDER BY l.city, l.room")
 	if err != nil {
 		return sm, err
@@ -173,7 +191,7 @@ func (s *sqlStore) ExportCSV(w io.Writer) error {
 	if _, err := fmt.Fprintln(w, strings.Join(csvQuote(head), ",")); err != nil {
 		return err
 	}
-	rows, err := s.query("SELECT "+deviceCols+" FROM device ORDER BY code")
+	rows, err := s.query("SELECT " + deviceCols + " FROM device ORDER BY code")
 	if err != nil {
 		return err
 	}

@@ -40,7 +40,7 @@ func b2i(b bool) int {
 }
 
 func (s *sqlStore) ListFieldDefs() ([]FieldDef, error) {
-	rows, err := s.query("SELECT id, name, type, options, required, position, visible FROM field_def "+
+	rows, err := s.query("SELECT id, name, type, options, required, position, visible FROM field_def " +
 		"ORDER BY position, id")
 	if err != nil {
 		return nil, err
@@ -142,6 +142,28 @@ func (s *sqlStore) ListPeople() ([]Person, error) {
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// PersonByID — существование справочной строки: значение поля person.
+func (s *sqlStore) PersonByID(id int64) (Person, error) {
+	var p Person
+	var r int
+	err := s.queryRow("SELECT id, name, note, remote FROM person WHERE id = ?", id).Scan(&p.ID, &p.Name, &p.Note, &r)
+	if err == sql.ErrNoRows {
+		return Person{}, ErrNotFound
+	}
+	p.Remote = r != 0
+	return p, err
+}
+
+// LocationByID — существование справочной строки: значение поля location.
+func (s *sqlStore) LocationByID(id int64) (Location, error) {
+	var l Location
+	err := s.queryRow("SELECT id, city, room, kind FROM location WHERE id = ?", id).Scan(&l.ID, &l.City, &l.Room, &l.Kind)
+	if err == sql.ErrNoRows {
+		return Location{}, ErrNotFound
+	}
+	return l, err
 }
 
 func (s *sqlStore) UpdatePerson(p Person) error {
@@ -247,6 +269,17 @@ func (s *sqlStore) ListUsers() ([]PanelUser, error) {
 func (s *sqlStore) UserByLogin(login string) (PanelUser, error) {
 	var u PanelUser
 	err := s.queryRow("SELECT id, login, password_hash, role FROM panel_user WHERE login = ?", login).
+		Scan(&u.ID, &u.Login, &u.PasswordHash, &u.Role)
+	if err == sql.ErrNoRows {
+		return PanelUser{}, ErrNotFound
+	}
+	return u, err
+}
+
+// UserByID — пользователь по id: сессия хранит только id.
+func (s *sqlStore) UserByID(id int64) (PanelUser, error) {
+	var u PanelUser
+	err := s.queryRow("SELECT id, login, password_hash, role FROM panel_user WHERE id = ?", id).
 		Scan(&u.ID, &u.Login, &u.PasswordHash, &u.Role)
 	if err == sql.ErrNoRows {
 		return PanelUser{}, ErrNotFound

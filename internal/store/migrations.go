@@ -129,9 +129,9 @@ CREATE TABLE config_state (
   published_by TEXT NOT NULL DEFAULT '',
   published_at TEXT NOT NULL DEFAULT ''
 );`,
-	//Migration 2: история наблюдений гео — по ней определяется базовая линия
-	// города машины (spec §12).
-	`CREATE TABLE device_geo (
+		//Migration 2: история наблюдений гео — по ней определяется базовая линия
+		// города машины (spec §12).
+		`CREATE TABLE device_geo (
   device_id INTEGER NOT NULL REFERENCES device(id),
   ip TEXT NOT NULL,
   city TEXT NOT NULL,
@@ -266,7 +266,7 @@ CREATE TABLE config_state (
   published_at TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (id)
 );`,
-	`CREATE TABLE device_geo (
+		`CREATE TABLE device_geo (
   device_id BIGINT NOT NULL REFERENCES device(id),
   ip TEXT NOT NULL,
   city TEXT NOT NULL,

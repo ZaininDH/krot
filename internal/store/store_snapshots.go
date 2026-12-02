@@ -32,6 +32,18 @@ func (s *sqlStore) RevokeCredential(keyID, at string) error {
 }
 
 // Fingerprint. hash уникален: по нему панель находит машину до одобрения.
+// CredentialByDevice — активный ключ устройства: отзыв по коду машины.
+func (s *sqlStore) CredentialByDevice(deviceID int64) (Credential, error) {
+	var c Credential
+	err := s.queryRow("SELECT key_id, secret_hash, device_id, issued_at, revoked_at FROM credential "+
+		"WHERE device_id = ? AND revoked_at = '' ORDER BY issued_at DESC LIMIT 1", deviceID).
+		Scan(&c.KeyID, &c.SecretHash, &c.DeviceID, &c.IssuedAt, &c.RevokedAt)
+	if err == sql.ErrNoRows {
+		return Credential{}, ErrNotFound
+	}
+	return c, err
+}
+
 func (s *sqlStore) AddFingerprint(deviceID int64, canonical, hash string) error {
 	_, err := s.exec("INSERT INTO fingerprint (device_id, canonical, hash) VALUES (?,?,?) "+
 		"ON CONFLICT (device_id) DO UPDATE SET canonical = excluded.canonical, hash = excluded.hash",
