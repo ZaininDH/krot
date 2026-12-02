@@ -29,6 +29,10 @@ $BIN keygen config | grep -q 'публичный'
 step "admin add"
 $BIN admin add boss secret-word-1 operator | grep -q 'аккаунт boss'
 
+step "гео: установка офлайн-базы"
+go run ./scripts/genmmdb > "$DATA/mmdb"
+$BIN geo-update -from "$DATA/mmdb" 2>&1 | grep -q 'база установлена'
+
 step "serve"
 $BIN serve --port "$PORT" &
 SERVER=$!
@@ -43,12 +47,21 @@ CODE=$(py "import sys,json;print(json.loads(sys.stdin.read())['device_code'])" <
 [[ $CRED == krt1_* ]]
 [[ $CODE == KR-* ]]
 
+# REPORT с плейсхолдером __T__: время подставляется при отправке, снимки
+# различаются collected_at (dup-проверка — device+sha256+collected_at)
+send_report() {
+  printf '%s' "${REPORT//__T__/$1}" | curl -fsS -X POST "$BASE/api/v1/report" \
+    -H "Authorization: Bearer $CRED" -H 'Content-Type: application/json' \
+    -H "X-Forwarded-For: $2" --data-binary @-
+}
+t() { date -u -d "-$1 minutes" +%Y-%m-%dT%H:%M:%SZ; }
+
 step "report до одобрения: device_pending"
-NOW=$(date -u -d '-10 minutes' +%Y-%m-%dT%H:%M:%SZ)
-REPORT="{\"agent_uuid\":\"11111111-1111-1111-1111-111111111111\",\"report\":{\"agent_version\":\"1.0.0\",\"collected_at\":\"$NOW\",\"modules\":[\"base\",\"cpu\"],\"errors\":[],\"base\":{\"hostname\":\"MEOW-PC\",\"os_name\":\"Windows 11 Pro\",\"os_build\":\"10.0.22631\",\"arch\":\"amd64\",\"uptime_sec\":4122,\"logged_user\":\"Meow\",\"console_user\":\"Meow\"},\"cpu\":{\"name\":\"Xeon E5-2666 v3\",\"cores\":10,\"logical\":10,\"speed_mhz\":2900}}}"
+REPORT="{\"agent_uuid\":\"11111111-1111-1111-1111-111111111111\",\"report\":{\"agent_version\":\"1.0.0\",\"collected_at\":\"__T__\",\"modules\":[\"base\",\"cpu\"],\"errors\":[],\"base\":{\"hostname\":\"MEOW-PC\",\"os_name\":\"Windows 11 Pro\",\"os_build\":\"10.0.22631\",\"arch\":\"amd64\",\"uptime_sec\":4122,\"logged_user\":\"Meow\",\"console_user\":\"Meow\"},\"cpu\":{\"name\":\"Xeon E5-2666 v3\",\"cores\":10,\"logical\":10,\"speed_mhz\":2900}}}"
 set +e
-CODE_RESP=$(curl -s -o "$DATA/pending.json" -w '%{http_code}' -X POST "$BASE/api/v1/report" \
-  -H "Authorization: Bearer $CRED" -H 'Content-Type: application/json' -d "$REPORT")
+CODE_RESP=$(printf '%s' "${REPORT//__T__/$(t 30)}" | curl -s -o "$DATA/pending.json" -w '%{http_code}' \
+  -X POST "$BASE/api/v1/report" -H "Authorization: Bearer $CRED" -H 'Content-Type: application/json' \
+  -H "X-Forwarded-For: 127.0.0.1" --data-binary @-)
 set -e
 [[ $CODE_RESP == 403 ]]
 grep -q device_pending "$DATA/pending.json"
@@ -69,14 +82,29 @@ APPROVE=$(curl -fsS -X POST "$BASE/api/v1/devices/$CODE/approve" -b "$DATA/cooki
 echo "$APPROVE" | grep -q '"state":"active"'
 
 step "report после одобрения"
-RESP=$(curl -fsS -X POST "$BASE/api/v1/report" -H "Authorization: Bearer $CRED" \
-  -H 'Content-Type: application/json' -d "$REPORT")
+RESP=$(send_report "$(t 20)" 127.0.0.1)
 echo "$RESP" | grep -q '"status":"ok"'
 
 step "тот же снимок — duplicate"
-RESP=$(curl -fsS -X POST "$BASE/api/v1/report" -H "Authorization: Bearer $CRED" \
-  -H 'Content-Type: application/json' -d "$REPORT")
+RESP=$(send_report "$(t 20)" 127.0.0.1)
 echo "$RESP" | grep -q '"status":"duplicate"'
+
+step "гео: базовая линия и machine_left_office"
+# 127.0.0.1 (первый бит 0, второй 0) -> Санкт-Петербург; 203.0.113.9 -> Москва
+send_report "$(t 15)" 3.3.3.3 | grep -q '"status":"ok"'
+send_report "$(t 10)" 3.3.3.3 | grep -q '"status":"ok"'
+RESP=$(send_report "$(t 5)" 203.0.113.9)
+echo "$RESP" | grep -q '"status":"ok"'
+EVENTS=$(curl -fsS -b "$DATA/cookies" "$BASE/api/v1/events?type=machine_left_office")
+echo "$EVENTS" > "$DATA/events1.json"
+echo "$EVENTS" | grep -q 'Санкт-Петербург'
+# повтор в чужом городе событие не множит: Москва вошла в базовую линию
+send_report "$(t 4)" 203.0.113.9 >/dev/null
+curl -fsS -b "$DATA/cookies" "$BASE/api/v1/events?type=machine_left_office" \
+  | grep -q 'Москва'
+n=$(curl -fsS -b "$DATA/cookies" "$BASE/api/v1/events?type=machine_left_office" \
+  | py "import sys,json;print(len(json.load(sys.stdin)['events']))")
+[[ "$n" == 1 ]]
 
 step "поле: значение и справочник"
 curl -fsS -X POST "$BASE/api/v1/fields" -b "$DATA/cookies" -H "X-CSRF-Token: $CSRF" \
@@ -114,15 +142,17 @@ step "блок с причиной, отзыв credential"
 curl -fsS -X POST "$BASE/api/v1/devices/$CODE/block" -b "$DATA/cookies" -H "X-CSRF-Token: $CSRF" \
   -H 'Content-Type: application/json' -d '{"reason":"уволен"}' >/dev/null
 set +e
-BCODE=$(curl -s -o "$DATA/blocked.json" -w '%{http_code}' -X POST "$BASE/api/v1/report" \
-  -H "Authorization: Bearer $CRED" -H 'Content-Type: application/json' -d "$REPORT")
+BCODE=$(printf '%s' "${REPORT//__T__/$(t 3)}" | curl -s -o "$DATA/blocked.json" -w '%{http_code}' \
+  -X POST "$BASE/api/v1/report" -H "Authorization: Bearer $CRED" -H 'Content-Type: application/json' \
+  -H "X-Forwarded-For: 127.0.0.1" --data-binary @-)
 set -e
 [[ $BCODE == 403 ]]
 grep -q уволен "$DATA/blocked.json"
 curl -fsS -X POST "$BASE/api/v1/devices/$CODE/revoke" -b "$DATA/cookies" -H "X-CSRF-Token: $CSRF" -d '{}' >/dev/null
 set +e
-RCODE=$(curl -s -o "$DATA/revoked.json" -w '%{http_code}' -X POST "$BASE/api/v1/report" \
-  -H "Authorization: Bearer $CRED" -H 'Content-Type: application/json' -d "$REPORT")
+RCODE=$(printf '%s' "${REPORT//__T__/$(t 2)}" | curl -s -o "$DATA/revoked.json" -w '%{http_code}' \
+  -X POST "$BASE/api/v1/report" -H "Authorization: Bearer $CRED" -H 'Content-Type: application/json' \
+  -H "X-Forwarded-For: 127.0.0.1" --data-binary @-)
 set -e
 [[ $RCODE == 401 ]]
 grep -q credential_expired "$DATA/revoked.json"

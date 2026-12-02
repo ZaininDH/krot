@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // AppendEvent — журнал пишется в той же транзакции, что изменение
@@ -104,9 +105,15 @@ func (s *sqlStore) SaveGeoCache(ip, country, region, city, isp, at string) error
 	return err
 }
 
-func (s *sqlStore) GeoCache(ip string) (string, bool, error) {
+// GeoCache — город из кеша; запись старше ttlSec недействительна (spec §12:
+// кеш живёт 24 ч, смена провайдера меняет город).
+func (s *sqlStore) GeoCache(ip string, ttlSec int) (string, bool, error) {
+	if ttlSec <= 0 {
+		ttlSec = 86400
+	}
+	cutoff := time.Now().UTC().Add(-time.Duration(ttlSec) * time.Second).Format(time.RFC3339)
 	var city string
-	err := s.queryRow("SELECT city FROM geo_cache WHERE ip = ?", ip).Scan(&city)
+	err := s.queryRow("SELECT city FROM geo_cache WHERE ip = ? AND at >= ?", ip, cutoff).Scan(&city)
 	if err == sql.ErrNoRows {
 		return "", false, nil
 	}

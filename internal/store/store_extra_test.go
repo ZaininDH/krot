@@ -154,11 +154,18 @@ func TestGeoHistoryAndDeletionGuards(t *testing.T) {
 	if err := s.SaveGeoCache("203.0.113.9", "Россия", "Москва", "Москва", "Selectel", "2026-12-02T10:00:00Z"); err != nil {
 		t.Fatal(err)
 	}
-	city, ok, err := s.GeoCache("203.0.113.9")
+	city, ok, err := s.GeoCache("203.0.113.9", 86400)
 	if err != nil || !ok || city != "Москва" {
 		t.Fatalf("geo cache %s ok=%v err=%v", city, ok, err)
 	}
-	if _, ok, _ := s.GeoCache("198.51.100.7"); ok {
+	if _, ok, _ := s.GeoCache("198.51.100.7", 86400); ok {
 		t.Fatal("unknown ip reported as cached")
+	}
+	// запись старше 24 ч недействительна: сменился провайдер — город меняется
+	if err := s.SaveGeoCache("198.51.100.7", "", "", "Казань", "", "2026-01-01T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.GeoCache("198.51.100.7", 86400); ok {
+		t.Fatal("stale geo cache entry accepted")
 	}
 }

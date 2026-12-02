@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/ZaininDH/krot/internal/api"
+	"github.com/ZaininDH/krot/internal/geo"
 	"github.com/ZaininDH/krot/internal/keys"
 	"github.com/ZaininDH/krot/internal/store"
 	"golang.org/x/crypto/bcrypt"
@@ -41,6 +43,8 @@ func main() {
 		importCmd(flag.Args()[1:])
 	case "migrate-db":
 		migrateCmd(flag.Args()[1:])
+	case "geo-update":
+		geoUpdate(flag.Args()[1:])
 	default:
 		usage()
 		os.Exit(2)
@@ -57,7 +61,8 @@ func usage() {
   publish <file> [<file.sig>]         публикация в публичный репозиторий
   export <file>                       выгрузить устройства, credential, историю
   import <file>                       загрузить выгрузку
-  migrate-db <из> <в>                 SQLite -> PostgreSQL`)
+  migrate-db <из> <в>                 SQLite -> PostgreSQL
+  geo-update -from <файл.mmdb>         установить офлайн-базу GeoLite2`)
 }
 
 // dataDir — каталог данных: база, секрет сессий, ключи, geo-файл.
@@ -99,13 +104,57 @@ func sessionSecret() []byte {
 	return b
 }
 
+// geoService — гео из офлайн-файла GeoLite2 (spec §12). Без базы гео молчит:
+// репорты и панель работают, событий machine_left_office просто нет.
+func geoService(st store.Store) api.GeoService {
+	path := os.Getenv("KROT_MMDB")
+	if path == "" {
+		path = filepath.Join(dataDir(), "GeoLite2-City.mmdb")
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "krot: гео выключено, %s недоступен\n", path)
+		return nil
+	}
+	r, err := geo.Open(b)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "krot: гео выключено, %s — не MaxMind DB\n", path)
+		return nil
+	}
+	return geo.NewService(r, st, 24*time.Hour)
+}
+
+// geoUpdate — установка базы. Лицензионный ключ MaxMind отложен, поэтому файл
+// приходит снаружи; команда проверяет формат и кладёт его в data.
+func geoUpdate(args []string) {
+	fs := flag.NewFlagSet("geo-update", flag.ExitOnError)
+	from := fs.String("from", "", "файл GeoLite2-City.mmdb")
+	fs.Parse(args)
+	if *from == "" {
+		usage()
+		os.Exit(2)
+	}
+	b, err := os.ReadFile(*from)
+	if err != nil {
+		fatal(err)
+	}
+	if _, err := geo.Open(b); err != nil {
+		fatal(err)
+	}
+	dst := filepath.Join(dataDir(), "GeoLite2-City.mmdb")
+	if err := os.WriteFile(dst, b, 0644); err != nil {
+		fatal(err)
+	}
+	fmt.Fprintf(os.Stderr, "база установлена: %s (%d байт)\n", dst, len(b))
+}
+
 func serve() {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	port := fs.Int("port", 8010, "порт")
 	panel := fs.String("panel", "", "каталог сборки панели (web/dist)")
 	fs.Parse(flag.Args()[1:])
 	st := openStore()
-	srv := api.NewServer(st, api.NewRateLimiter(api.DefaultLimits), nil,
+	srv := api.NewServer(st, api.NewRateLimiter(api.DefaultLimits), geoService(st),
 		os.Getenv("KROT_FLEET"), sessionSecret())
 	if *panel != "" {
 		srv.SetPanelDir(*panel)

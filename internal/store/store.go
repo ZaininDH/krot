@@ -168,7 +168,7 @@ type Store interface {
 	ConfigState() (int, []byte, string, error)
 
 	SaveGeoCache(ip, country, region, city, isp string, at string) error
-	GeoCache(ip string) (string, bool, error)
+	GeoCache(ip string, ttlSec int) (string, bool, error)
 	LastGeoCities(deviceID int64, limit int) ([]string, error)
 	SetDeviceGeo(deviceID int64, ip, city string) error
 
