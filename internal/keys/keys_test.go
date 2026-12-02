@@ -126,3 +126,45 @@ func TestRolesValidated(t *testing.T) {
 		t.Fatal("config role rejected")
 	}
 }
+
+func TestKeyringRoundTrip(t *testing.T) {
+	root, err := Gen("root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Gen("config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := NewKeyring()
+	k.Keys[RoleRoot] = root.Public
+	sig := Sign(root.Priv, CanonicalAuth("config", cfg.Public, 1))
+	if err := k.Authorize("config", cfg.Public, 1, sig, root.Priv); err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"config_version":1}`)
+	if !k.VerifyChain("config", body, Sign(cfg.Priv, body)) {
+		t.Fatal("chain broken before the round trip")
+	}
+	got, err := Load(k.Marshal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Keys["config"]) != len(cfg.Public) {
+		t.Fatal("config key lost in root.json")
+	}
+	if got.AuthVer["config"] != 1 {
+		t.Fatalf("auth version lost: %d", got.AuthVer["config"])
+	}
+	if !got.VerifyChain("config", body, Sign(cfg.Priv, body)) {
+		t.Fatal("chain broken after the round trip: agent would reject the config")
+	}
+	// повтор той же версии — отказ
+	if err := k.Authorize("config", cfg.Public, 1, sig, root.Priv); err == nil {
+		t.Fatal("auth version repeat accepted")
+	}
+	// keyring без root-ключа: доверие не определено
+	if _, err := Load([]byte(`{"keys":{},"auth_version":{},"signatures":{}}`)); err != ErrNotAuthorized {
+		t.Fatalf("keyring without root: %v", err)
+	}
+}

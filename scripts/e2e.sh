@@ -157,14 +157,21 @@ set -e
 [[ $RCODE == 401 ]]
 grep -q credential_expired "$DATA/revoked.json"
 
-step "ключи: sign / verify"
+step "ключи: sign / check / authorize"
 printf '{"config_version":1,"fleet_id":"krot-office"}' > "$DATA/config.json"
 SIG=$($BIN sign "$DATA/config.key" "$DATA/config.json")
-$BIN verify "$(cat "$DATA/config.pub")" "$DATA/config.json" "$SIG" | grep -q 'подпись проходит'
-printf ' tampered' >> "$DATA/config.json"
-if $BIN verify "$(cat "$DATA/config.pub")" "$DATA/config.json" "$SIG"; then
-  echo "verify принял подделанное тело"; exit 1
+# ключ роли не проходит по цепочке, пока root его не авторизовал
+if $BIN check config "$DATA/config.json" "$SIG"; then
+  echo "check принял неавторизованный ключ роли"; exit 1
 fi
+$BIN authorize config 2>&1 | grep -q 'авторизована'
+$BIN check config "$DATA/config.json" "$SIG" | grep -q 'цепка проходит'
+printf ' tampered' >> "$DATA/config.json"
+if $BIN check config "$DATA/config.json" "$SIG"; then
+  echo "check принял подделанное тело"; exit 1
+fi
+# корень доверия публикуется как root.json
+[[ -s "$DATA/root.json" ]]
 
 step "export / import"
 $BIN export "$DATA/dump.json"

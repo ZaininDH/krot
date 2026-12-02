@@ -35,6 +35,10 @@ func main() {
 		signCmd(flag.Args()[1:])
 	case "verify":
 		verifyCmd(flag.Args()[1:])
+	case "authorize":
+		authorizeCmd(flag.Args()[1:])
+	case "check":
+		checkCmd(flag.Args()[1:])
 	case "publish":
 		publishCmd(flag.Args()[1:])
 	case "export":
@@ -58,6 +62,8 @@ func usage() {
   keygen <root|config|release>        ключ роли
   sign <key> <file>                   подпись Ed25519
   verify <key> <file> <sig>           проверка подписи
+  authorize <config|release>           root подписывает ключ роли
+  check <role> <file> <sig>           проверка цепочки по root.json
   publish <file> [<file.sig>]         публикация в публичный репозиторий
   export <file>                       выгрузить устройства, credential, историю
   import <file>                       загрузить выгрузку

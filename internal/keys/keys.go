@@ -3,6 +3,7 @@ package keys
 import (
 	"crypto/ed25519"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -15,8 +16,8 @@ import (
 // Роли ключей (spec §8): root подписывает config и release, config и release
 // подписывают свои тела.
 const (
-	RoleRoot   = "root"
-	RoleConfig = "config"
+	RoleRoot    = "root"
+	RoleConfig  = "config"
 	RoleRelease = "release"
 )
 
@@ -92,13 +93,42 @@ func LoadPrivate(path string) (ed25519.PrivateKey, error) {
 }
 
 // Keyring — публичные ключи ролей и их версии авторизации.
+// Keyring — публичные ключи ролей, авторизованные root. Это и есть root.json:
+// единственный источник доверия, который читают agent, CLI и сервер (spec §18).
 type Keyring struct {
 	Keys    map[string]ed25519.PublicKey `json:"keys"`
 	AuthVer map[string]int               `json:"auth_version"`
+	Sigs    map[string]string            `json:"signatures"`
 }
 
 func NewKeyring() *Keyring {
-	return &Keyring{Keys: map[string]ed25519.PublicKey{}, AuthVer: map[string]int{}}
+	return &Keyring{Keys: map[string]ed25519.PublicKey{}, AuthVer: map[string]int{},
+		Sigs: map[string]string{}}
+}
+
+// Marshal — root.json в виде, который публикуется в репозиторий.
+func (k *Keyring) Marshal() []byte {
+	b, err := json.MarshalIndent(k, "", "  ")
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// Load — чтение root.json. Без root-ключа ключ не принимается: доверие
+// начинается с него, и молчаливая пустая база означала бы «доверяем всем».
+func Load(b []byte) (*Keyring, error) {
+	k := NewKeyring()
+	if err := json.Unmarshal(b, k); err != nil {
+		return nil, err
+	}
+	if len(k.Keys[RoleRoot]) == 0 {
+		return nil, ErrNotAuthorized
+	}
+	if k.Sigs == nil {
+		k.Sigs = map[string]string{}
+	}
+	return k, nil
 }
 
 // Authorize — root подписывает новый ключ роли. Подпись рассчитывается по
@@ -119,6 +149,7 @@ func (k *Keyring) Authorize(role string, pub ed25519.PublicKey, version int, sig
 	}
 	k.Keys[role] = pub
 	k.AuthVer[role] = version
+	k.Sigs[role] = signature
 	return nil
 }
 
