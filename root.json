@@ -1,0 +1,15 @@
+{
+  "keys": {
+    "config": "wRaS/blRYnTFBFYUpwPiW+dkSu3kovcamEJ+C9kuDKo=",
+    "release": "Tpj3X1uECfVqTSwReXHQNGI5OrDUxQl726dyRmTBVpU=",
+    "root": "LkjHzInsOS6qNpytURBkbU5/Kt89l4ktN7lBC6hP+7w="
+  },
+  "auth_version": {
+    "config": 1,
+    "release": 1
+  },
+  "signatures": {
+    "config": "eda1aaf1e0fc0e707b25802632f5ab3d221b79c74ab1ebc6cea05819275dd7d760defebeaba54b2fd03bdce16706c9b5472a591ef3777109e313a9b3fd60ff03",
+    "release": "a58243c8bbb2b483c067d0108d4f91915e673d2166550c0c091c1c3bf10587480f84c1c39120ccf591a152b8be057c9c6a0fb1d1845ab2f231c5e3ef7ce63d0a"
+  }
+}
