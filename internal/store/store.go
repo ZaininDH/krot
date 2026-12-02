@@ -176,6 +176,8 @@ type Store interface {
 	CountPeopleRefs(personID int64) (int, error)
 	CountLocationRefs(locID int64) (int, error)
 
+	ExportJSON(w io.Writer) error
+	ImportJSON(r io.Reader) error
 	Summary() (Summary, error)
 	ExportCSV(w io.Writer) error
 
