@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# E2E: enroll -> report -> approve -> panel -> export -> import -> keygen/sign/verify.
+# Запуск: scripts/e2e.sh (нужны go, curl, python3).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+PORT=${PORT:-8010}
+BASE="http://127.0.0.1:$PORT"
+DATA=$(mktemp -d)
+SERVER=""
+cleanup() {
+  [[ -n "$SERVER" ]] && kill "$SERVER" 2>/dev/null
+  rm -rf "$DATA"
+}
+trap cleanup EXIT
+
+go build -o "$DATA/krot" ./cmd/krot
+export KROT_DATA="$DATA"
+BIN="$DATA/krot"
+
+py() { python3 -c "$1" ; }
+
+step() { echo "== $*"; }
+
+step "keygen"
+$BIN keygen root | grep -q 'публичный'
+$BIN keygen config | grep -q 'публичный'
+
+step "admin add"
+$BIN admin add boss secret-word-1 operator | grep -q 'аккаунт boss'
+
+step "serve"
+$BIN serve --port "$PORT" &
+SERVER=$!
+sleep 1
+curl -fsS "$BASE/api/v1/healthz" | grep -q '"status":"ok"'
+
+step "enroll"
+ENROLL='{"agent_uuid":"11111111-1111-1111-1111-111111111111","fingerprint":{"smbios_uuid":"4E6F9C2A-1111","macs":["0A:E0:AF:44:11:22"],"disk_serials":["W5D8"]},"hostname":"MEOW-PC","source":"agent","requested_code":""}'
+RESP=$(curl -fsS -X POST "$BASE/api/v1/enroll" -H 'Content-Type: application/json' -d "$ENROLL")
+CRED=$(py "import sys,json;print(json.loads(sys.stdin.read())['credential'])" <<<"$RESP")
+CODE=$(py "import sys,json;print(json.loads(sys.stdin.read())['device_code'])" <<<"$RESP")
+[[ $CRED == krt1_* ]]
+[[ $CODE == KR-* ]]
+
+step "report до одобрения: device_pending"
+NOW=$(date -u -d '-10 minutes' +%Y-%m-%dT%H:%M:%SZ)
+REPORT="{\"agent_uuid\":\"11111111-1111-1111-1111-111111111111\",\"report\":{\"agent_version\":\"1.0.0\",\"collected_at\":\"$NOW\",\"modules\":[\"base\",\"cpu\"],\"errors\":[],\"base\":{\"hostname\":\"MEOW-PC\",\"os_name\":\"Windows 11 Pro\",\"os_build\":\"10.0.22631\",\"arch\":\"amd64\",\"uptime_sec\":4122,\"logged_user\":\"Meow\",\"console_user\":\"Meow\"},\"cpu\":{\"name\":\"Xeon E5-2666 v3\",\"cores\":10,\"logical\":10,\"speed_mhz\":2900}}}"
+set +e
+CODE_RESP=$(curl -s -o "$DATA/pending.json" -w '%{http_code}' -X POST "$BASE/api/v1/report" \
+  -H "Authorization: Bearer $CRED" -H 'Content-Type: application/json' -d "$REPORT")
+set -e
+[[ $CODE_RESP == 403 ]]
+grep -q device_pending "$DATA/pending.json"
+
+step "login"
+LOGIN=$(curl -fsS -c "$DATA/cookies" -X POST "$BASE/api/v1/login" -H 'Content-Type: application/json' \
+  -d '{"login":"boss","password":"secret-word-1"}')
+echo "$LOGIN" | grep -q '"role":"operator"'
+# cookie-файл curl: поля через таб; name — 6-е, value — 7-е
+getcookie() { awk -F'\t' -v n="$2" '$6 == n {print $7}' "$1" | tail -1; }
+CSRF=$(getcookie "$DATA/cookies" krot_csrf)
+SESSION=$(getcookie "$DATA/cookies" krot_session)
+[[ -n "$CSRF" && -n "$SESSION" ]]
+
+step "approve из панели"
+APPROVE=$(curl -fsS -X POST "$BASE/api/v1/devices/$CODE/approve" -b "$DATA/cookies" \
+  -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' -d '{}')
+echo "$APPROVE" | grep -q '"state":"active"'
+
+step "report после одобрения"
+RESP=$(curl -fsS -X POST "$BASE/api/v1/report" -H "Authorization: Bearer $CRED" \
+  -H 'Content-Type: application/json' -d "$REPORT")
+echo "$RESP" | grep -q '"status":"ok"'
+
+step "тот же снимок — duplicate"
+RESP=$(curl -fsS -X POST "$BASE/api/v1/report" -H "Authorization: Bearer $CRED" \
+  -H 'Content-Type: application/json' -d "$REPORT")
+echo "$RESP" | grep -q '"status":"duplicate"'
+
+step "поле: значение и справочник"
+curl -fsS -X POST "$BASE/api/v1/fields" -b "$DATA/cookies" -H "X-CSRF-Token: $CSRF" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"местоположение","type":"location","required":true,"position":1,"visible":true}' >/dev/null
+curl -fsS -X POST "$BASE/api/v1/locations" -b "$DATA/cookies" -H "X-CSRF-Token: $CSRF" \
+  -H 'Content-Type: application/json' -d '{"city":"Москва","room":"Офис 1","kind":"office"}' >/dev/null
+curl -fsS -X POST "$BASE/api/v1/devices/$CODE/fields" -b "$DATA/cookies" -H "X-CSRF-Token: $CSRF" \
+  -H 'Content-Type: application/json' -d '{"field_id":1,"value":"1"}' | grep -q '"value":"1"'
+
+step "карточка: железо, пользователь, последний репорт"
+DETAIL=$(curl -fsS -b "$DATA/cookies" "$BASE/api/v1/devices/$CODE")
+echo "$DETAIL" | grep -q 'Xeon'
+echo "$DETAIL" | grep -q 'Meow'
+echo "$DETAIL" | grep -q '"online":true'
+
+step "сводка и CSV"
+curl -fsS -b "$DATA/cookies" "$BASE/api/v1/summary" | grep -q 'total'
+curl -fsS -b "$DATA/cookies" "$BASE/api/v1/export.csv" | grep -q rustdesk_id
+
+step "review"
+# reviewer (viewer) не изменяет
+$BIN admin add viewer secret-word-2 viewer >/dev/null
+VC=$(mktemp)
+curl -fsS -c "$VC" -X POST "$BASE/api/v1/login" -H 'Content-Type: application/json' \
+  -d '{"login":"viewer","password":"secret-word-2"}' >/dev/null
+VCSRF=$(getcookie "$VC" krot_csrf)
+set +e
+VCODE=$(curl -s -o "$VC.json" -w '%{http_code}' -X POST "$BASE/api/v1/devices/$CODE/approve" -b "$VC" \
+  -H "X-CSRF-Token: $VCSRF" -H 'Content-Type: application/json' -d '{}')
+set -e
+[[ $VCODE == 403 ]]
+
+step "блок с причиной, отзыв credential"
+curl -fsS -X POST "$BASE/api/v1/devices/$CODE/block" -b "$DATA/cookies" -H "X-CSRF-Token: $CSRF" \
+  -H 'Content-Type: application/json' -d '{"reason":"уволен"}' >/dev/null
+set +e
+BCODE=$(curl -s -o "$DATA/blocked.json" -w '%{http_code}' -X POST "$BASE/api/v1/report" \
+  -H "Authorization: Bearer $CRED" -H 'Content-Type: application/json' -d "$REPORT")
+set -e
+[[ $BCODE == 403 ]]
+grep -q уволен "$DATA/blocked.json"
+curl -fsS -X POST "$BASE/api/v1/devices/$CODE/revoke" -b "$DATA/cookies" -H "X-CSRF-Token: $CSRF" -d '{}' >/dev/null
+set +e
+RCODE=$(curl -s -o "$DATA/revoked.json" -w '%{http_code}' -X POST "$BASE/api/v1/report" \
+  -H "Authorization: Bearer $CRED" -H 'Content-Type: application/json' -d "$REPORT")
+set -e
+[[ $RCODE == 401 ]]
+grep -q credential_expired "$DATA/revoked.json"
+
+step "ключи: sign / verify"
+printf '{"config_version":1,"fleet_id":"krot-office"}' > "$DATA/config.json"
+SIG=$($BIN sign "$DATA/config.key" "$DATA/config.json")
+$BIN verify "$(cat "$DATA/config.pub")" "$DATA/config.json" "$SIG" | grep -q 'подпись проходит'
+printf ' tampered' >> "$DATA/config.json"
+if $BIN verify "$(cat "$DATA/config.pub")" "$DATA/config.json" "$SIG"; then
+  echo "verify принял подделанное тело"; exit 1
+fi
+
+step "export / import"
+$BIN export "$DATA/dump.json"
+DATA2=$(mktemp -d)
+KROT_DATA="$DATA2" $BIN import "$DATA/dump.json"
+n=$(KROT_DATA="$DATA2" $BIN export - | py "import sys,json;print(len(json.load(sys.stdin)['devices']))")
+[[ "$n" == 1 ]]
+c=$(KROT_DATA="$DATA2" $BIN export - | py "import sys,json;print(len(json.load(sys.stdin)['credentials']))")
+[[ "$c" == 1 ]]
+k=$(KROT_DATA="$DATA2" $BIN export - | py "import sys,json;print(len(json.load(sys.stdin)['users']))")
+[[ "$k" == 2 ]]
+
+echo "E2E: пройдено"

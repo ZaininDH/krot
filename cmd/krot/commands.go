@@ -15,15 +15,18 @@ func exportCmd(args []string) {
 		usage()
 		os.Exit(2)
 	}
-	f, err := os.OpenFile(args[0], os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
-	if err != nil {
+	out := os.Stdout
+	if args[0] != "-" {
+		f, err := os.OpenFile(args[0], os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+		if err != nil {
+			fatal(err)
+		}
+		defer f.Close()
+		out = f
+	}
+	if err := openStore().ExportJSON(out); err != nil {
 		fatal(err)
 	}
-	defer f.Close()
-	if err := openStore().ExportJSON(f); err != nil {
-		fatal(err)
-	}
-	fmt.Fprintf(os.Stderr, "выгрузка: %s\n", args[0])
 }
 
 // import — загрузка выгрузки; порядок вставок соблюдает связи.

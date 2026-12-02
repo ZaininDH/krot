@@ -325,8 +325,7 @@ func (s *sqlStore) ImportJSON(r io.Reader) error {
 			return err
 		}
 	}
-	if _, err := tx.Exec(rebind(s.dialect, "UPDATE meta SET value = '1' WHERE key = 'schema_version'")); err != nil {
-		return err
-	}
+	// версия схемы не трогается: import не меняет миграции, и повторный запуск
+	// сервера не должен пересоздавать таблицы
 	return tx.Commit()
 }

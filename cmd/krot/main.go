@@ -165,6 +165,10 @@ func keygen(args []string) {
 	if err := keys.SavePrivate(path, kp.Priv); err != nil {
 		fatal(err)
 	}
+	pubPath := filepath.Join(dataDir(), role+".pub")
+	if err := os.WriteFile(pubPath, []byte(keys.EncodePublic(kp.Public)), 0600); err != nil {
+		fatal(err)
+	}
 	fmt.Printf("ключ %s: %s\nпубличный: %s\nфайл: %s\n", role, keys.EncodePublic(kp.Public),
 		keys.EncodePublic(kp.Public), path)
 	if role != "root" {
