@@ -39,6 +39,7 @@ var (
 	procTranslateMessage    = user32.NewProc("TranslateMessage")
 	procDispatchMessageW    = user32.NewProc("DispatchMessageW")
 	procPostQuitMessage     = user32.NewProc("PostQuitMessage")
+	procPostMessageW        = user32.NewProc("PostMessageW")
 	procGetCursorPos        = user32.NewProc("GetCursorPos")
 	procCreatePopupMenu     = user32.NewProc("CreatePopupMenu")
 	procAppendMenuW         = user32.NewProc("AppendMenuW")
@@ -59,6 +60,7 @@ var (
 // коды сообщений и флаги Shell_NotifyIcon (shellapi.h)
 const (
 	wmDestroy       = 0x0002
+	wmClose         = 0x0010
 	wmTimer         = 0x0111
 	wmUserTray      = 0x0400
 	wmLButtonUp     = 0x0202
@@ -236,8 +238,13 @@ func trayMain(dir string) int {
 			// со снятием значка ( цикл добирается до NIM_DELETE). TerminateProcess
 			// значок не снимает, и в лотке остаётся призрак
 			if agent.TrayExitRequested(dir) {
+				// закрытие окна постится в окно лотка: PostQuitMessage из этой
+				// нити кладет WM_QUIT в очередь нити-гортины, а цикл сообщений
+				// сидит на главной нити — лоток стоял с флагом вывода сколько
+				// угодно (проверено: «служба просит выйти» в журнале, значок на
+				// месте, новый лоток не поднимается: «значок уже показан»)
 				trayDeps.Log("лоток: служба просит выйти")
-				procPostQuitMessage.Call(0)
+				procPostMessageW.Call(trayWnd, wmClose, 0, 0)
 				return
 			}
 			trayMu.Lock()
