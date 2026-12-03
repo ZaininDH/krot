@@ -37,12 +37,13 @@ func DefaultExeDir() string {
 	return filepath.Join(os.TempDir(), "krot")
 }
 
-func StatePath(dir string) string  { return filepath.Join(dir, "agent.json") }
-func QueuePath(dir string) string  { return filepath.Join(dir, "queue.json") }
-func StatusPath(dir string) string { return filepath.Join(dir, "status.json") }
-func ConfigPath(dir string) string { return filepath.Join(dir, "config.json") }
-func LogPath(dir string) string    { return filepath.Join(dir, "agent.log") }
-func ExePath(dir string) string    { return filepath.Join(dir, "krot-agent.exe") }
+func StatePath(dir string) string   { return filepath.Join(dir, "agent.json") }
+func QueuePath(dir string) string   { return filepath.Join(dir, "queue.json") }
+func StatusPath(dir string) string  { return filepath.Join(dir, "status.json") }
+func ConfigPath(dir string) string  { return filepath.Join(dir, "config.json") }
+func LogPath(dir string) string     { return filepath.Join(dir, "agent.log") }
+func TrayLogPath(dir string) string { return filepath.Join(dir, "tray.log") }
+func ExePath(dir string) string     { return filepath.Join(dir, "krot-agent.exe") }
 
 // EnsureDir: каталог создаётся при установке и при первом прогоне; служба не
 // падает из-за отсутствия папки.

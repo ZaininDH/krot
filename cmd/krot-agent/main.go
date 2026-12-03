@@ -73,6 +73,8 @@ func run(args []string) int {
 		return 0
 	case "tray":
 		return trayMain(dir)
+	case "tray-launch":
+		return platformLaunchTray(dir)
 	case "install":
 		return platformInstall(dir)
 	case "uninstall":
@@ -124,6 +126,32 @@ func deps(dir string) (*agent.Deps, error) {
 		ExePath:      agent.ExePath(agent.DefaultExeDir()),
 		RunUpdate:    true,
 		Log:          fileLogger(agent.LogPath(dir)),
+	}, nil
+}
+
+// depsLite: лотку нужен только статус и адрес панели. Сеть при старте лотка
+// не трогается: лоток поднимается мгновенно, «отправить сейчас» делает полный
+// deps в момент нажатия.
+func depsLite(dir string) (*agent.Deps, error) {
+	if err := agent.EnsureDir(dir); err != nil {
+		return nil, err
+	}
+	cfg, _ := agent.LoadConfig(agent.ConfigPath(dir))
+	base := envOr("KROT_BASE", "")
+	if cfg != nil && len(cfg.Endpoints) > 0 {
+		base = cfg.Endpoints[0]
+	}
+	if base == "" {
+		return nil, fmt.Errorf("сервер не задан: конфигурация без endpoints")
+	}
+	return &agent.Deps{
+		State:      &agent.State{},
+		StatusPath: agent.StatusPath(dir),
+		Transport:  &agent.HTTPTransport{Base: base},
+		Hostname:   osHostname(),
+		Now:        time.Now,
+		Config:     cfg,
+		Log:        fileLogger(agent.LogPath(dir)),
 	}, nil
 }
 

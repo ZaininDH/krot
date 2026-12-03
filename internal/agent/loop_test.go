@@ -275,3 +275,30 @@ func TestIntervalFromConfig(t *testing.T) {
 		t.Fatalf("без конфигурации: %v", got)
 	}
 }
+
+// состояние одобрения приходит в ответе на репорт: лоток показывает active,
+// enroll отвечал pending. agent.json при этом не трогается (spec §18)
+func TestRunOnceStateFromReport(t *testing.T) {
+	tr := &fakeTransport{replies: []*Response{
+		reply(200, `{"device_code":"KR-ABCD","credential":"krt1_0000dead","state":"pending"}`),
+		reply(200, `{"accepted":[{"accepted":{"sha256":"deadbeef","status":"ok"}}],"state":"active"}`),
+	}}
+	d := testDeps(t, tr)
+	if err := RunOnce(d); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	st, err := LoadStatus(d.StatusPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != "active" {
+		t.Fatalf("лоток показывает %q, нужно active", st.State)
+	}
+	sv, err := LoadState(d.StatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sv.State != "pending" {
+		t.Fatalf("agent.json изменён циклом: %+v", sv)
+	}
+}

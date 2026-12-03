@@ -30,4 +30,8 @@ if ($sum -ne $asset.sha256.ToLower()) {
 }
 Write-Output ("версия " + $chan.version + ", sha256 совпал")
 
+# install печатает в консоль, а бинарник собран без консоли (окно лотка не
+# должно показывать чёрное окно). Результат проверяется по службе и status.json
 & $tmp install
+Write-Output ("служба: " + (Get-Service krot-agent).Status)
+Write-Output (Get-Content 'C:\ProgramData\krot\status.json')

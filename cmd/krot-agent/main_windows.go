@@ -51,6 +51,14 @@ func (l *loop) Execute(args []string, r <-chan svc.ChangeRequest, s chan<- svc.S
 		close(done)
 	}()
 	s <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
+	// человек уже сидит: лоток поднимается сразу. Служба работает от
+	// LocalSystem, и SeTcb у неё есть — WTSQueryUserToken проходит
+	exe, err := os.Executable()
+	if err == nil {
+		if err := launchTray(exe, agent.DefaultDir()); err != nil {
+			l.d.Log("лоток: " + err.Error())
+		}
+	}
 	for {
 		select {
 		case c := <-r:

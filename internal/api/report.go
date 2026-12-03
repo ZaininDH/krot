@@ -83,7 +83,9 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 		}
 		accepted = append(accepted, res)
 	}
-	WriteJSON(w, r, map[string]any{"accepted": accepted})
+	// state отдаётся вместе с принятым: лоток показывает «ожидает одобрения»,
+	// пока оператор не одобрил. agent.json при этом не трогается (spec §18)
+	WriteJSON(w, r, map[string]any{"accepted": accepted, "state": dev.State})
 }
 
 // accept принимает один снимок: дедуп, железо, время репорта, гео, событие.

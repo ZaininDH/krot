@@ -101,6 +101,9 @@ func TestEnrollThenReport(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `"status":"ok"`) {
 		t.Fatalf("report body: %s", w.Body.String())
 	}
+	if !strings.Contains(w.Body.String(), `"state":"active"`) {
+		t.Fatalf("report does not carry approval state: %s", w.Body.String())
+	}
 	hw, err := st.LatestHardware(dev.ID)
 	if err != nil {
 		t.Fatal(err)

@@ -157,6 +157,11 @@ func RunOnce(d *Deps) error {
 	if res == nil {
 		return nil
 	}
+	if s, ok := res.Data["state"].(string); ok && s != "" {
+		// состояние одобрения приходит в ответе на репорт: лоток показывает
+		// pending/active/blocked. На диске состояние одобрения не пишется
+		d.State.State = s
+	}
 	if IsStop(res) {
 		d.Stopped = true
 		d.log("отправка остановлена: " + res.Message)

@@ -51,6 +51,7 @@ var (
 	procCreateBitmap        = gdi32.NewProc("CreateBitmap")
 	procCreateIconIndirect  = user32.NewProc("CreateIconIndirect")
 	procDestroyIcon         = gdi32.NewProc("DestroyIcon")
+	procCreateMutexW        = kernel32.NewProc("CreateMutexW")
 )
 
 // коды сообщений и флаги Shell_NotifyIcon (shellapi.h)
@@ -103,22 +104,43 @@ var (
 	trayIconH uintptr
 	trayMu    sync.Mutex
 	trayDeps  *agent.Deps
+	trayDir   string
 )
+
+// singleInstance: лоток один на сеанс. Служба поднимает лоток при старте, и
+// HKLM Run поднимает его при входе; второй прогон того же сеанса выходит
+// сразу, иначе в лотке два значка. Мьютекс Local\ — на сеанс, прав на
+// Global\ у обычного пользователя нет.
+func singleInstance() bool {
+	h, _, err := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("Local\\krot-agent-tray"))))
+	if h == 0 {
+		return true
+	}
+	if errno, ok := err.(syscall.Errno); ok && errno == 183 {
+		return false
+	}
+	return true
+}
 
 func trayMain(dir string) int {
 	// окно сообщений живёт на одном потоке: лоток требует потока с очередью
 	// сообщений, и Go не должен переносить этот поток между нитями ОС
 	runtime.LockOSThread()
-	d, err := deps(dir)
+	d, err := depsLite(dir)
 	if err != nil {
 		fmt.Println("лоток:", err)
 		return 1
 	}
 	trayDeps = d
+	trayDir = dir
+	if !singleInstance() {
+		d.Log("лоток: значок уже показан в этом сеансе")
+		return 0
+	}
 
 	hIcon := trayIconHandle()
 	if hIcon == 0 {
-		fmt.Println("лоток: значок не создан")
+		d.Log("лоток: значок не создан")
 		return 1
 	}
 	trayIconH = hIcon
@@ -132,13 +154,13 @@ func trayMain(dir string) int {
 		class:     cls,
 	}
 	if r, _, _ := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
-		fmt.Println("лоток: класс окна не зарегистрирован")
+		d.Log("лоток: класс окна не зарегистрирован")
 		return 1
 	}
 	hwnd, _, _ := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(cls)), 0, 0, 0, 0, 0,
 		hwndMessage, 0, 0, 0)
 	if hwnd == 0 {
-		fmt.Println("лоток: окно не создано")
+		d.Log("лоток: окно не создано")
 		return 1
 	}
 	trayWnd = hwnd
@@ -152,10 +174,12 @@ func trayMain(dir string) int {
 	trayNID.hIcon = hIcon
 	setTip(&trayNID, tooltip(loadStatus(dir)))
 	ok, _, _ := procShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&trayNID)))
+	fmt.Println("лоток: NIM_ADD =", ok)
 	if ok == 0 {
-		fmt.Println("лоток: значок не добавлен")
+		d.Log("лоток: значок не добавлен")
 		return 1
 	}
+	d.Log("лоток: значок добавлен, сеанс " + fmt.Sprint(windowsGetCurrentSessionId()))
 	// версия 4: текст показывается по наведению, а не по клику
 	trayNID.uFlags = 0
 	trayNID.uVersion = version4
@@ -202,8 +226,9 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		case wmRButtonUp, wmLButtonUp:
 			switch showMenu(hwnd) {
 			case menuSend:
-				if trayDeps != nil {
-					_ = agent.RunOnce(trayDeps)
+				full, err := deps(trayDir)
+				if err == nil {
+					_ = agent.RunOnce(full)
 				}
 			case menuPanel:
 				openPanel(agent.DefaultDir())
@@ -211,8 +236,9 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 				procPostQuitMessage.Call(0)
 			}
 		case wmLButtonDblClk:
-			if trayDeps != nil {
-				_ = agent.RunOnce(trayDeps)
+			full, err := deps(trayDir)
+			if err == nil {
+				_ = agent.RunOnce(full)
 			}
 		}
 		return 0
