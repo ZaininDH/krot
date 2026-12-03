@@ -2,11 +2,13 @@
 
 package agent
 
-// Сборка fingerprint из WMI: PowerShell + ConvertTo-Json. Нормализация и хеш
-// — в internal/model (одна функция для агента и сервера, spec §7).
+// Сборка дампа на Windows: PowerShell-скрипт вшит в бинарник, вызов один.
+// Нормализация fingerprint и сборка снимка — в collect.go / internal/model.
 
 import (
+	_ "embed"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"os/exec"
 	"unicode/utf16"
@@ -14,20 +16,24 @@ import (
 	"github.com/ZaininDH/krot/internal/model"
 )
 
-var wmiQueries = []string{
-	`Get-CimInstance -ClassName CSProduct | ConvertTo-Json -Compress`,
-	`Get-CimInstance -ClassName Win32_NetworkAdapter | Select-Object MACAddress,PhysicalAdapter,InterfaceType,Name | ConvertTo-Json -Compress`,
-	`Get-CimInstance -ClassName Win32_DiskDrive | Select-Object SerialNumber,Model,Size,DeviceID | ConvertTo-Json -Compress`,
-}
+//go:embed collect.ps1
+var collectScript string
 
-// powershell: вывод — UTF-8, UTF-16LE с BOM или без; агент приводит к UTF-8,
-// иначе кириллица в WMI-значениях не разбирается.
-func powershell(cmd string) ([]byte, error) {
-	out, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd).Output()
+// CollectRaw: один запуск PowerShell, дампом возвращается JSON со всеми
+// модулями. Пустой вывод — collector не отработал: агент сообщает ошибку,
+// enroll и репорт не делаются.
+func CollectRaw() ([]byte, error) {
+	cmd := "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; " + collectScript
+	out, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive",
+		"-ExecutionPolicy", "Bypass", "-Command", cmd).Output()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("collector не отработал: %v", err)
 	}
-	return toUTF8(out), nil
+	raw := toUTF8(out)
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("collector вернул пустой вывод")
+	}
+	return raw, nil
 }
 
 func toUTF8(b []byte) []byte {
@@ -53,21 +59,16 @@ func utf16Decode(b []byte) []byte {
 	return []byte(string(utf16.Decode(units)))
 }
 
-// CollectFingerprint: три запроса WMI. Пустой дамп — «модуль не собран»:
-// fingerprint становится невалидным, enroll не делается (spec §18).
+// CollectFingerprint: fingerprint из того же дампа (spec §7).
 func CollectFingerprint() (model.Fingerprint, error) {
-	var parts [][]byte
-	for _, q := range wmiQueries {
-		out, err := powershell(q)
-		if err != nil {
-			return model.Fingerprint{}, err
-		}
-		parts = append(parts, out)
+	raw, err := CollectRaw()
+	if err != nil {
+		return model.Fingerprint{}, err
 	}
-	return FingerprintFromWMI(parts[0], parts[1], parts[2])
+	return FingerprintFromDump(raw)
 }
 
-// hostname — часть enroll (spec §7).
+// hostName — часть enroll (spec §7).
 func hostName() string {
 	h, err := os.Hostname()
 	if err != nil {
