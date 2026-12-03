@@ -47,6 +47,7 @@ try {
     exit 1
 }
 [IO.File]::WriteAllBytes($tmp, $body)
+if (-not $asset.sha256) { Write-Output "asset has no sha256"; exit 1 }
 $sum = (Get-FileHash $tmp -Algorithm SHA256).Hash.ToLower()
 $want = $asset.sha256.ToLower()
 if ($sum -ne $want) {
