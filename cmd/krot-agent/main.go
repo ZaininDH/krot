@@ -1,0 +1,154 @@
+package main
+
+// krot-agent — агент учёта машин (spec §5). Служба Windows: репорт при старте
+// и каждые interval_sec; лоток показывает код машины. Установка кладёт
+// бинарник в Program Files, данные (agent.json, queue.json, status.json) — в
+// ProgramData: они переживают установку, обновление и снятие службы (spec §18).
+// Конфигурация и релизы читаются из публичного репозитория анонимно:
+// GitHub-креденталов на машине агента нет (spec §4).
+
+import (
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/ZaininDH/krot/internal/agent"
+)
+
+// Version задаётся при сборке: -ldflags "-X main.Version=1.2.3"
+var Version = "1.0.0"
+
+const usage = `krot-agent <команда>
+
+  run          служба: репорт при старте, далее каждые interval_sec
+  report-now   один репорт сейчас
+  tray         значок в лотке: код машины и «отправить сейчас»
+  install      установить службу
+  uninstall    снять службу; agent.json и очередь остаются
+  status       состояние последнего репорта
+  version      версия агента`
+
+func main() {
+	os.Exit(run(os.Args[1:]))
+}
+
+func run(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, usage)
+		return 2
+	}
+	dir := agent.DefaultDir()
+	switch args[0] {
+	case "version":
+		fmt.Println(Version)
+		return 0
+	case "status":
+		st, err := agent.LoadStatus(agent.StatusPath(dir))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Printf("код: %s\nсостояние: %s\nрезультат: %s\nпоследний репорт: %s\nочередь: %d\n%s\n",
+			st.Code, st.State, st.Result, st.LastReport, st.Queue, st.Reason)
+		return 0
+	case "run":
+		d, err := deps(dir)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return platformRun(d)
+	case "report-now":
+		d, err := deps(dir)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if err := agent.RunOnce(d); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		st, _ := agent.LoadStatus(agent.StatusPath(dir))
+		fmt.Printf("код %s: %s %s\n", st.Code, st.Result, st.Reason)
+		return 0
+	case "tray":
+		return trayMain(dir)
+	case "install":
+		return platformInstall(dir)
+	case "uninstall":
+		return platformUninstall(dir)
+	}
+	fmt.Fprintln(os.Stderr, "неизвестная команда "+args[0]+"\n\n"+usage)
+	return 2
+}
+
+// deps: всё, что нужно циклу. Конфигурация берётся из репозитория; если
+// репозиторий недоступен, агент работает по сохранённой копии — offline-окно
+// не требует сети, очередь копится на диске.
+func deps(dir string) (*agent.Deps, error) {
+	if err := agent.EnsureDir(dir); err != nil {
+		return nil, err
+	}
+	st, err := agent.LoadState(agent.StatePath(dir))
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return nil, err
+		}
+		st = &agent.State{}
+	}
+	cfg, _ := agent.LoadConfig(agent.ConfigPath(dir))
+	repo := envOr("KROT_REPO", "ZaininDH/krot")
+	if doc, err := agent.AcceptConfig(agent.HTTPFetcher{}, agent.DefaultSources(repo), cfg); err == nil {
+		cfg = doc
+		_ = agent.SaveConfig(agent.ConfigPath(dir), doc)
+	}
+	base := envOr("KROT_BASE", "")
+	if cfg != nil && len(cfg.Endpoints) > 0 {
+		base = cfg.Endpoints[0]
+	}
+	if base == "" {
+		return nil, fmt.Errorf("сервер не задан: конфигурация без endpoints")
+	}
+	return &agent.Deps{
+		State:        st,
+		StatePath:    agent.StatePath(dir),
+		QueuePath:    agent.QueuePath(dir),
+		StatusPath:   agent.StatusPath(dir),
+		Transport:    &agent.HTTPTransport{Base: base},
+		Hostname:     osHostname(),
+		Collect:      agent.CollectRaw,
+		Now:          time.Now,
+		AgentVersion: Version,
+		Config:       cfg,
+		Log:          fileLogger(agent.LogPath(dir)),
+	}, nil
+}
+
+// fileLogger: журнал службы в ProgramData. Служба Windows не имеет консоли,
+// и причину молчания машины можно узнать только из файла.
+func fileLogger(path string) func(string) {
+	return func(msg string) {
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		fmt.Fprintf(f, "%s %s\n", time.Now().UTC().Format(time.RFC3339), msg)
+	}
+}
+
+// osHostname: имя машины для enroll (spec §7).
+func osHostname() string {
+	h, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	return h
+}
+
+func envOr(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
+}

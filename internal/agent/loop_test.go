@@ -18,7 +18,7 @@ func testDeps(t *testing.T, tr *fakeTransport) *Deps {
 	queuePath := dir + "/queue.json"
 	st := &State{}
 	return &Deps{
-		State: st, StatePath: statePath, QueuePath: queuePath,
+		State: st, StatePath: statePath, QueuePath: queuePath, StatusPath: dir + "/status.json",
 		Transport: tr, Hostname: "DESKTOP-DF6TRRN",
 		Collect:      func() ([]byte, error) { return fixture(t, fixMeow), nil },
 		Now:          func() time.Time { return time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC) },

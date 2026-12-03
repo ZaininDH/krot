@@ -1,0 +1,214 @@
+//go:build windows
+
+package main
+
+// Служба Windows и установка. Служба регистрируется через диспетчер служб;
+// бинарник лежит в Program Files, данные — в ProgramData. agent.json и
+// очередь при установке и снятии службы не трогаются (spec §18).
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/ZaininDH/krot/internal/agent"
+	"golang.org/x/sys/windows/registry"
+	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/mgr"
+)
+
+const serviceName = "krot-agent"
+
+// platformRun: службу запускает диспетчер служб, и цикл живёт под его
+// управлением (stop-запрос останавливает отправку). Из интерактивного сеанса
+// svc.Run не работает — там цикл идёт напрямую (ручной прогон, report-now).
+func platformRun(d *agent.Deps) int {
+	if isServiceRun() {
+		if err := svc.Run(serviceName, &loop{d}); err != nil {
+			d.Log("служба: " + err.Error())
+			return 1
+		}
+		return 0
+	}
+	stop := make(chan struct{})
+	agent.RunLoop(d, stop)
+	return 0
+}
+
+// isServiceRun: сеанс служб не имеет имени сеанса; интерактивный даёт
+// Console или RDP-<n>.
+func isServiceRun() bool { return os.Getenv("SESSIONNAME") == "" }
+
+type loop struct{ d *agent.Deps }
+
+// Execute: репорт при старте, затем интервал. Служба принимает stop и
+// shutdown: shutdown важен при выключении машины — очередь уже на диске.
+func (l *loop) Execute(args []string, r <-chan svc.ChangeRequest, s chan<- svc.Status) (bool, uint32) {
+	stop := make(chan struct{})
+	go agent.RunLoop(l.d, stop)
+	s <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
+	for {
+		c := <-r
+		switch c.Cmd {
+		case svc.Interrogate:
+			s <- c.CurrentStatus
+		case svc.Stop, svc.Shutdown:
+			close(stop)
+			l.d.Log("служба остановлена")
+			s <- svc.Status{State: svc.Stopped}
+			return false, 0
+		}
+	}
+}
+
+func platformInstall(dir string) int {
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	exeDir := agent.DefaultExeDir()
+	dst := agent.ExePath(exeDir)
+	if err := agent.EnsureDir(exeDir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	// служба останавливается на время замены бинарника: Windows не даёт
+	// переименовать занятый файл
+	_ = stopService()
+	if exe != dst {
+		if err := agent.InstallExe(exe, dst); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	}
+	if err := registerService(dst); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := autostartTray(dst); err != nil {
+		fmt.Fprintln(os.Stderr, "автозапуск лотка: "+err.Error())
+	}
+	if err := startService(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Println("служба установлена: " + dst)
+	fmt.Println("данные: " + dir)
+	return 0
+}
+
+// platformUninstall: служба снимается, данные остаются. Машина остаётся
+// опознанной: тот же agent.json, та же очередь непринятых снимков.
+func platformUninstall(dir string) int {
+	_ = stopService()
+	if err := deleteService(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := removeAutostart(); err != nil {
+		fmt.Fprintln(os.Stderr, "автозапуск лотка: "+err.Error())
+	}
+	if err := agent.UninstallData(dir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Println("служба снята; agent.json и очередь остались в " + dir)
+	return 0
+}
+
+func registerService(exePath string) error {
+	m, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	if s, err := m.OpenService(serviceName); err == nil {
+		defer s.Close()
+		cfg, err := s.Config()
+		if err != nil {
+			return err
+		}
+		cfg.BinaryPathName = `"` + exePath + `" run`
+		cfg.StartType = mgr.StartAutomatic
+		return s.UpdateConfig(cfg)
+	}
+	s, err := m.CreateService(serviceName, `"`+exePath+`" run`, mgr.Config{
+		StartType:   mgr.StartAutomatic,
+		DisplayName: "Krot Agent",
+	})
+	if err != nil {
+		return err
+	}
+	return s.Close()
+}
+
+func startService() error {
+	m, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	s, err := m.OpenService(serviceName)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	if st, err := s.Query(); err == nil && st.State == svc.Running {
+		return nil
+	}
+	return s.Start()
+}
+
+func stopService() error {
+	m, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	s, err := m.OpenService(serviceName)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	_, err = s.Control(svc.Stop)
+	return err
+}
+
+func deleteService() error {
+	m, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	s, err := m.OpenService(serviceName)
+	if err != nil {
+		return nil // службы нет: снимать нечего
+	}
+	defer s.Close()
+	return s.Delete()
+}
+
+// autostartTray: лоток запускается при входе пользователя. Служба сидит в
+// сеансе служб и лоток показать не может; значок живёт в сеансе пользователя.
+func autostartTray(exePath string) error {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE,
+		`SOFTWARE\Microsoft\Windows\CurrentVersion\Run`, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	return k.SetStringValue("krot-agent", `"`+exePath+`" tray`)
+}
+
+func removeAutostart() error {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE,
+		`SOFTWARE\Microsoft\Windows\CurrentVersion\Run`, registry.SET_VALUE)
+	if err != nil {
+		return nil
+	}
+	defer k.Close()
+	if err := k.DeleteValue("krot-agent"); err != nil {
+		return nil
+	}
+	return nil
+}

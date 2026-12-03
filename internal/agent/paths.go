@@ -1,0 +1,135 @@
+package agent
+
+// Расположение файлов агента и запись статуса для лотка (spec §5). Состояние,
+// очередь и статус лежат в одном каталоге, который переживает удаление службы;
+// сам бинарник — отдельно, в Program Files.
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+)
+
+// DefaultDir: каталог данных. KROT_AGENT_DIR задаёт его явно (тесты, тестовая
+// машина); боевой Windows-путь — ProgramData, где служба пишет без прав
+// пользователя.
+func DefaultDir() string {
+	if v := os.Getenv("KROT_AGENT_DIR"); v != "" {
+		return v
+	}
+	if runtime.GOOS == "windows" {
+		return filepath.Join(`C:\ProgramData`, "krot")
+	}
+	return filepath.Join(os.TempDir(), "krot")
+}
+
+// DefaultExeDir: куда установка кладёт бинарник. Отдельный путь: ProgramData
+// не место для исполняемого файла.
+func DefaultExeDir() string {
+	if v := os.Getenv("KROT_AGENT_EXE_DIR"); v != "" {
+		return v
+	}
+	if runtime.GOOS == "windows" {
+		return filepath.Join(`C:\Program Files`, "krot")
+	}
+	return filepath.Join(os.TempDir(), "krot")
+}
+
+func StatePath(dir string) string  { return filepath.Join(dir, "agent.json") }
+func QueuePath(dir string) string  { return filepath.Join(dir, "queue.json") }
+func StatusPath(dir string) string { return filepath.Join(dir, "status.json") }
+func ConfigPath(dir string) string { return filepath.Join(dir, "config.json") }
+func LogPath(dir string) string    { return filepath.Join(dir, "agent.log") }
+func ExePath(dir string) string    { return filepath.Join(dir, "krot-agent.exe") }
+
+// EnsureDir: каталог создаётся при установке и при первом прогоне; служба не
+// падает из-за отсутствия папки.
+func EnsureDir(dir string) error {
+	return os.MkdirAll(dir, 0755)
+}
+
+// Status — то, что показывает лоток: код машины, состояние одобрения,
+// результат последнего репорта и длина очереди.
+type Status struct {
+	Code       string `json:"code"`
+	State      string `json:"state"`
+	Result     string `json:"result"`
+	Reason     string `json:"reason"`
+	LastReport string `json:"last_report"`
+	Version    string `json:"version"`
+	Queue      int    `json:"queue"`
+}
+
+// Results — ограниченный набор: панель и лоток показывают одно и то же слово.
+const (
+	ResultOK      = "ok"
+	ResultPending = "pending"
+	ResultBlocked = "blocked"
+	ResultRevoked = "revoked"
+	ResultLimited = "limited"
+	ResultUnknown = "unknown"
+	ResultError   = "error"
+)
+
+func SaveStatus(path string, st *Status) error {
+	raw, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	return atomicWrite(path, raw)
+}
+
+// LoadStatus: файла нет — пустой статус, не ошибка. Лоток показывает
+// «агент ещё не отправлял».
+func LoadStatus(path string) (*Status, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return &Status{}, nil
+		}
+		return nil, err
+	}
+	var st Status
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return nil, err
+	}
+	return &st, nil
+}
+
+// InstallExe: бинарник кладётся атомарно (temp + rename), чтобы обрыв
+// посреди записи не оставил نصف бинарник. Состояние агента установка не
+// трогает: это тот же путь, что и до обновления (spec §18).
+func InstallExe(src, dst string) error {
+	raw, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return atomicWrite(dst, raw)
+}
+
+// UninstallData: снятие службы не трогает данные. Машина остаётся
+// опознанной, очередь непринятых снимков — на месте.
+func UninstallData(dir string) error {
+	if dir == "" {
+		return errNoDir
+	}
+	return nil
+}
+
+var errNoDir = errors.New("каталог агента не задан")
+
+// atomicWrite: temp в том же каталоге + rename. Один шаг, который
+// переживает обрыв питания.
+func atomicWrite(path string, raw []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	tmp := filepath.Join(dir, filepath.Base(path)+".tmp")
+	if err := os.WriteFile(tmp, raw, 0644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}

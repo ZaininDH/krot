@@ -23,6 +23,7 @@ type Deps struct {
 	State        *State
 	StatePath    string
 	QueuePath    string
+	StatusPath   string
 	Transport    Transport
 	Hostname     string
 	Collect      func() ([]byte, error)
@@ -49,25 +50,30 @@ func (d *Deps) log(msg string) {
 }
 
 // RunOnce: один прогон. Возвращает ошибку, если что-то не удалось; цикл
-// продолжает работу после ошибки.
+// продолжает работу после ошибки. Статус пишется при каждом исходе: лоток
+// должен показывать, почему машина молчит.
 func RunOnce(d *Deps) error {
 	if d.Stopped {
 		return nil
 	}
 	raw, err := d.Collect()
 	if err != nil {
+		d.writeStatus(ResultError, "collector: "+err.Error())
 		return err
 	}
 
 	if d.State.Credential == "" {
 		fp, err := FingerprintFromDump(raw)
 		if err != nil {
+			d.writeStatus(ResultError, err.Error())
 			return err
 		}
 		if d.Hostname == "" {
+			d.writeStatus(ResultError, errNoHostname.Error())
 			return errNoHostname
 		}
 		if err := Enroll(d.Transport, d.State, fp, d.Hostname); err != nil {
+			d.writeStatus(ResultError, "enroll: "+err.Error())
 			return err
 		}
 		if err := SaveState(d.StatePath, d.State); err != nil {
@@ -84,6 +90,7 @@ func RunOnce(d *Deps) error {
 	q, err := LoadQueue(d.QueuePath)
 	if err != nil {
 		if !os.IsNotExist(err) {
+			d.writeStatus(ResultError, err.Error())
 			return err
 		}
 		q = nil
@@ -91,6 +98,7 @@ func RunOnce(d *Deps) error {
 	q = ExpireQueue(q, d.Now())
 	q, err = CollectReport(raw, d.AgentVersion, d.Now().UTC().Format(time.RFC3339), q, d.State)
 	if err != nil {
+		d.writeStatus(ResultError, err.Error())
 		return err
 	}
 	if err := SaveQueue(d.QueuePath, q); err != nil {
@@ -99,6 +107,7 @@ func RunOnce(d *Deps) error {
 
 	left, res, err := SendReports(d.Transport, d.State, q)
 	if err != nil {
+		d.writeStatus(ResultError, "отправка: "+err.Error())
 		return err
 	}
 	if res == nil {
@@ -111,7 +120,66 @@ func RunOnce(d *Deps) error {
 	if err := SaveQueue(d.QueuePath, left); err != nil {
 		return err
 	}
+	d.writeStatus(Outcome(res), Reson(res), left)
 	return nil
+}
+
+// Outcome: результат прогона одним словом; лоток и панель показывают его.
+func Outcome(res *Response) string {
+	switch res.Code {
+	case "":
+		return ResultOK
+	case "device_pending":
+		return ResultPending
+	case "device_blocked":
+		return ResultBlocked
+	case "credential_expired":
+		return ResultRevoked
+	case "rate_limited":
+		return ResultLimited
+	case "unknown_device":
+		return ResultUnknown
+	}
+	return ResultError
+}
+
+func Reson(res *Response) string {
+	if res.Code == "" {
+		return ""
+	}
+	if res.Message != "" {
+		return res.Code + ": " + res.Message
+	}
+	return res.Code
+}
+
+// writeStatus: статус пишется при каждом исходе. LastReport сдвигается только
+// при принятом репорте: время последнего репорта — время, когда сервер
+// подтвердил приём, а не время последней попытки.
+func (d *Deps) writeStatus(result, reason string, queue ...[]QueueItem) {
+	if d.StatusPath == "" {
+		return
+	}
+	st, err := LoadStatus(d.StatusPath)
+	if err != nil {
+		return
+	}
+	n := -1
+	if len(queue) > 0 {
+		n = len(queue[0])
+	}
+	st.Code = d.State.Code
+	st.State = d.State.State
+	st.Version = d.AgentVersion
+	st.Reason = reason
+	if n >= 0 {
+		st.Queue = n
+	}
+	if result == ResultOK {
+		st.LastReport = d.Now().UTC().Format(time.RFC3339)
+	}
+	st.Result = result
+	_ = SaveStatus(d.StatusPath, st)
 }
 
 // IsStop: отзыв credential — единственный код, после которого агент
