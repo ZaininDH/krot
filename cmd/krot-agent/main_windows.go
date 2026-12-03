@@ -93,6 +93,30 @@ func (l *loop) Execute(args []string, r <-chan svc.ChangeRequest, s chan<- svc.S
 			l.d.Log("лоток: " + err.Error())
 		}
 	}
+	// лоток живёт, пока он есть: снимок и падения его снимают, и служба
+	// поднимает его снова. Одинаковая проверка раз в 2 мин
+	go func() {
+		exe, err := os.Executable()
+		if err != nil {
+			return
+		}
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(2 * time.Minute):
+			}
+			if trayAlive(exe) {
+				continue
+			}
+			if err := launchTray(exe, agent.DefaultDir()); err != nil {
+				l.d.Log("лоток: автоподъём: " + err.Error())
+			} else {
+				l.d.Log("лоток: поднят автопроверкой")
+			}
+		}
+	}()
+
 	for {
 		select {
 		case c := <-r:

@@ -223,6 +223,11 @@ func trayPopupPreview(dir, out string) error {
 			popupLog("нарисовано в dc окна")
 		}
 	}
+	// снимок пишется сразу после рисования: окно живёт ровно до первого
+	// сообщения, которое его закрывает, и к концу 8-секундного цикла popupHwnd
+	// был 0 — PrintWindow рисовал в dc экрана (проверено: «capture начинается,
+	// окно 0x0»)
+	err := capturePopup(out)
 	procUpdateWindow.Call(popupHwnd)
 	step("после update")
 	// окно рисуется по WM_PAINT: цикл крутится, пока не отрисуется
@@ -239,7 +244,6 @@ func trayPopupPreview(dir, out string) error {
 			time.Sleep(20 * time.Millisecond)
 		}
 	}
-	err := capturePopup(out)
 	procDestroyWindow.Call(popupHwnd)
 	popupHwnd = 0
 	destroyFonts()
@@ -357,6 +361,9 @@ func popupLoop() {
 	}
 }
 
+// popupCloseMsg: последнее сообщение, по которому окно закрывается
+var popupCloseMsg uintptr
+
 // step: точка снимка в журнал. Лоток после снимка исчезал, и по журналу видно,
 // на каком шаге он заканчивается (кадр при этом выходил пустым)
 func step(s string) {
@@ -392,6 +399,7 @@ func popupWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 	case wmLButtonDown:
+		popupCloseMsg = msg
 		x, y := int(int16(lParam&0xFFFF)), int(int16(lParam>>16))
 		if x < 0 || y < 0 || x >= popupW || y >= popupH {
 			closePopup(hwnd, "")
@@ -399,6 +407,7 @@ func popupWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 	case wmLButtonUp, wmRButtonUp:
+		popupCloseMsg = msg
 		x, y := int(int16(lParam&0xFFFF)), int(int16(lParam>>16))
 		if x < 0 || y < 0 || x >= popupW || y >= popupH {
 			closePopup(hwnd, "")
@@ -411,6 +420,7 @@ func popupWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 	case wmKeyDown:
+		popupCloseMsg = msg
 		switch wParam {
 		case vkDown, vkTab:
 			popupHover = moveHover(1)
@@ -472,6 +482,11 @@ func moveHover(step int) int {
 // closePopup: снятие захвата и закрытие. key — выбранное действие, пусто —
 // закрыто без выбора.
 func closePopup(hwnd uintptr, key string) {
+	// окно снимка закрывалось раньше, чем успевал сниматься: по журналу видно,
+	// какое сообщение его сняло
+	if popupLog != nil {
+		popupLog("закрытие окна по сообщению " + fmt.Sprintf("%#x", popupCloseMsg))
+	}
 	popupChosen = key
 	procReleaseCapture.Call()
 	procDestroyWindow.Call(hwnd)
@@ -487,7 +502,7 @@ func paintPopup(hdc uintptr) {
 	if s < 1 {
 		s = 1
 	}
-	if paintN < 3 && popupLog != nil {
+	if paintN < 6 && popupLog != nil {
 		paintN++
 		popupLog(fmt.Sprintf("рисую w=%d h=%d строк=%d шрифт=%#x/%#x", popupW, popupH,
 			len(popupRows), popupFonts[0], popupFonts[1]))
@@ -497,8 +512,10 @@ func paintPopup(hdc uintptr) {
 	var oldFont uintptr
 	if popupFonts[1] != 0 {
 		oldFont, _, _ = procSelectObject.Call(hdc, popupFonts[1])
+		step("шрифт выбран")
 	}
 	fillRect(hdc, 0, 0, popupW, popupH, colBase)
+	step("фон залит")
 	line := 1
 	fillRect(hdc, 0, 0, popupW, line, colLine)
 	fillRect(hdc, 0, popupH-line, popupW, popupH, colLine)
@@ -521,6 +538,7 @@ func paintPopup(hdc uintptr) {
 		drawText(hdc, padX*s, y+(metaH*s-popupAscent[1])/2, m, colInk3)
 		y += metaH * s
 	}
+	step("строки нарисованы")
 	sep := y + sepH*s/2
 	fillRect(hdc, padX*s, sep, popupW-padX*s, sep+line, colLine)
 	y += sepH * s

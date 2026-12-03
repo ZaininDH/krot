@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -181,6 +182,16 @@ func trayMain(dir string) int {
 		d.Log("лоток: значок не создан")
 		return 1
 	}
+	// паника лотка записывается в журнал лотка: stderr GUI-процесса никуда не
+	// идёт, и лоток, упавший при рисовании снимка, не оставил ни причины, ни
+	// кадра (проверено: журнал обрывается на «рисую», процесс исчезает,
+	// popup.png 0 байт)
+	defer func() {
+		if r := recover(); r != nil {
+			d.Log("лоток: паника " + fmt.Sprint(r) + " | стек " +
+				strings.ReplaceAll(string(debug.Stack()), "\n", " "))
+		}
+	}()
 	trayIconH = hIcon
 
 	if err := forceDarkMenus(); err != nil {

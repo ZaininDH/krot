@@ -154,6 +154,13 @@ func killStaleTray(exePath string) { killStaleTrayPIDs(exePath) }
 
 // killStaleTrayPIDs: то же, и возвращает снятые pid — самообновление пишет их
 // в журнал, а stdout GUI-бинарника никуда не приходит
+// trayAlive: лоток жив. Критерий тот же, что у снятия: процесс из krot-пути в
+// интерактивном сеансе. Снимок убивает лоток (проверено: журнал обрывается при
+// рисовании, процесс исчезает), и служба обязана поднять его снова
+func trayAlive(exePath string) bool {
+	return len(staleTrayPIDs(exePath)) > 0
+}
+
 func killStaleTrayPIDs(exePath string) []uint32 {
 	pids := staleTrayPIDs(exePath)
 	killed := false
