@@ -386,6 +386,9 @@ func checkPreviewFlag() {
 	}
 	previewBeats = 0
 	mode, out := agent.ParsePreviewFlag(string(data))
+	if mode == "done" {
+		return
+	}
 	if out == "" {
 		out = agent.PreviewPath(trayDir)
 	}
@@ -396,6 +399,11 @@ func checkPreviewFlag() {
 	// который передал запускающий, и лоток, поднятый автозапуском (HKLM Run),
 	// писать в него не может — stdout GUI-процесса без консоли уходит в никуда
 	agent.AppendPreviewLog(trayDir, "снимок "+mode+" запрошен в "+out)
+	// флаг помечается исполненным: лоток под обычным пользователем не удаляет
+	// файл службы в ProgramData (проверено: флаг оставался, и меню открывался
+	// каждые 10 с). Запись лотку доступна, и «done» читается как снимок,
+	// который уже снят
+	_ = os.WriteFile(flag, []byte(agent.PreviewFlagText("done", "")), 0644)
 	if mode == "menu" {
 		// меню рисует система; окно с WS_VISIBLE наш процесс создать не может,
 		// поэтому меню — основной путь снимка

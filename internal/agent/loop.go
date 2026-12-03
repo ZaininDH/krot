@@ -68,7 +68,7 @@ type Deps struct {
 	UpdateDir string
 	// Poll: как часто цикл смотрит флаг лотка. Тесты подставляют короткий тик.
 	Poll func() time.Duration
-	Log       func(string)
+	Log  func(string)
 	// UnbindExe: снять процессы, которые держат бинарник (лоток прежней
 	// версии). Windows не даёт переименовать занятый файл; на других
 	// платформах хук пустой.

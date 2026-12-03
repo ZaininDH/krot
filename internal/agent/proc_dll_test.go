@@ -12,14 +12,14 @@ import (
 )
 
 var procDLL = map[string]string{
-	"DestroyIcon":        "user32",
-	"CreateIconIndirect": "user32",
-	"SetTimer":           "user32",
-	"GetSystemMetrics":   "user32",
-	"EndMenu":            "user32",
-	"CreateDIBSection":   "gdi32",
-	"CreateBitmap":       "gdi32",
-	"Shell_NotifyIconW":  "shell32",
+	"DestroyIcon":         "user32",
+	"CreateIconIndirect":  "user32",
+	"SetTimer":            "user32",
+	"GetSystemMetrics":    "user32",
+	"EndMenu":             "user32",
+	"CreateDIBSection":    "gdi32",
+	"CreateBitmap":        "gdi32",
+	"Shell_NotifyIconW":   "shell32",
 	"SetPreferredAppMode": "",
 }
 

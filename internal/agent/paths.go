@@ -99,6 +99,10 @@ func ParsePreviewFlag(text string) (mode, out string) {
 	if len(fields) == 0 {
 		return "popup", ""
 	}
+	if fields[0] == "done" {
+		// флаг, который лоток уже исполнял: повторный снимк не нужен
+		return "done", ""
+	}
 	if fields[0] == "menu" || fields[0] == "popup" {
 		if len(fields) > 1 {
 			out = strings.Join(fields[1:], " ")
@@ -164,7 +168,7 @@ func TrayPIDPath(dir string) string { return filepath.Join(dir, "tray.pid") }
 
 // SaveTrayPID: лоток записывает свой pid.
 func SaveTrayPID(dir string, pid int) error {
-	return atomicWrite(TrayPIDPath(dir), []byte(fmt.Sprint(pid) + "\n"))
+	return atomicWrite(TrayPIDPath(dir), []byte(fmt.Sprint(pid)+"\n"))
 }
 
 // LoadTrayPID: pid лотка с диска. Файла нет — false.

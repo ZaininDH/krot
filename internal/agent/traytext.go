@@ -161,7 +161,7 @@ func TrayMenuLines(st *Status) []string {
 	}
 	lines := []string{"машина " + st.Code}
 	if st.Version != "" {
-		lines = append(lines, "агент " + st.Version)
+		lines = append(lines, "агент "+st.Version)
 	}
 	if w := stateWord(st.State); w != "" {
 		lines = append(lines, w)

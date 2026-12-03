@@ -204,7 +204,9 @@ func trayPopupPreview(dir, out string) error {
 		return err
 	}
 	// окно рисуется по WM_PAINT: цикл крутится, пока не отрисуется
-	deadline := time.Now().Add(1500 * time.Millisecond)
+	// окно держится 8 с: человек за экраном успевает его рассмотреть и
+	// прочитать строки; цикл нужен, по нему проходит WM_PAINT
+	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
 		var m msg
 		if r, _, _ := procPeekMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0, pmRemove); r != 0 {
