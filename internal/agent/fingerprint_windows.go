@@ -14,6 +14,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/ZaininDH/krot/internal/model"
+	"golang.org/x/sys/windows"
 )
 
 //go:embed collect.ps1
@@ -21,11 +22,16 @@ var collectScript string
 
 // CollectRaw: один запуск PowerShell, дампом возвращается JSON со всеми
 // модулями. Пустой вывод — collector не отработал: агент сообщает ошибку,
-// enroll и репорт не делаются.
+// enroll и репорт не делаются. Окно создаётся подавленным: агент собран без
+// консоли, и консольный бинарник, запущенный из него, получает собственное
+// окно — лоток работает в сеансе пользователя, и при каждой ручной отправке
+// мелькало пустое окно PowerShell.
 func CollectRaw() ([]byte, error) {
 	cmd := "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; " + collectScript
-	out, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive",
-		"-ExecutionPolicy", "Bypass", "-Command", cmd).Output()
+	proc := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive",
+		"-ExecutionPolicy", "Bypass", "-Command", cmd)
+	proc.SysProcAttr = &windows.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+	out, err := proc.Output()
 	if err != nil {
 		return nil, fmt.Errorf("collector не отработал: %v", err)
 	}
