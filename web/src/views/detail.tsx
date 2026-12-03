@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, ago, fmtStamp, ApiError } from "../api";
-import { Badge, Card, Chip, Empty, ErrNote, GroupTitle, Row, Skeleton, Tile, Usage } from "../ui";
+import { Badge, Chip, Empty, EnumSelect, ErrNote, GroupTitle, PanelCard, Row, SkeletonRows, Tile, Usage } from "../ui";
 import { eventWord, moduleWord, pct, payloadText, size, uptime } from "../format";
 import {
   type DetailResp,
@@ -13,6 +13,12 @@ import {
   type Location,
   type Person,
 } from "../types";
+import { AlertTriangle } from "lucide-react";
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import { Label } from "../components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../components/ui/alert-dialog";
 
 type Session = { login: string; role: string };
 
@@ -46,58 +52,93 @@ function FieldControl(props: {
   }
 
   const opts = def.options.split("\n").filter((x) => x !== "");
-  const id = "f" + def.id;
 
-  const control =
-    def.type === "text" ? (
-      <input id={id} value={value} onChange={(e) => setValue(e.target.value)} onBlur={() => commit(value)} />
-    ) : def.type === "number" ? (
-      <input id={id} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} onBlur={() => commit(value)} />
-    ) : def.type === "date" ? (
-      <input id={id} type="date" value={value} onChange={(e) => commit(e.target.value)} />
-    ) : def.type === "bool" ? (
-      <select id={id} value={value} onChange={(e) => commit(e.target.value)} aria-label={def.name}>
-        <option value="">—</option>
-        <option value="true">да</option>
-        <option value="false">нет</option>
-      </select>
-    ) : def.type === "select" ? (
-      <select id={id} value={value} onChange={(e) => commit(e.target.value)} aria-label={def.name}>
-        <option value="">—</option>
-        {opts.map((o) => (
-          <option key={o} value={o}>
-            {o}
-          </option>
-        ))}
-      </select>
-    ) : def.type === "person" ? (
-      <select id={id} value={value} onChange={(e) => commit(e.target.value)} aria-label={def.name}>
-        <option value="">—</option>
-        {props.people.map((p) => (
-          <option key={p.id} value={String(p.id)}>
-            {p.name}
-          </option>
-        ))}
-      </select>
-    ) : def.type === "location" ? (
-      <select id={id} value={value} onChange={(e) => commit(e.target.value)} aria-label={def.name}>
-        <option value="">—</option>
-        {props.locations.map((l) => (
-          <option key={l.id} value={String(l.id)}>
-            {l.city}
-            {l.room ? " / " + l.room : ""}
-          </option>
-        ))}
-      </select>
-    ) : (
-      <span className="hint">тип {def.type}</span>
+  let control: ReactNode = <span className="fs-xs text-muted-foreground">тип {def.type}</span>;
+  if (def.type === "text") {
+    control = (
+      <Input
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={() => commit(value)}
+        disabled={!props.canWrite}
+        aria-label={def.name}
+        className="w-[240px] fs-s"
+      />
     );
+  } else if (def.type === "number") {
+    control = (
+      <Input
+        inputMode="decimal"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={() => commit(value)}
+        disabled={!props.canWrite}
+        aria-label={def.name}
+        className="w-[140px] fs-s"
+      />
+    );
+  } else if (def.type === "date") {
+    control = (
+      <Input type="date" value={value} onChange={(e) => commit(e.target.value)} disabled={!props.canWrite} aria-label={def.name} className="w-[180px] fs-s" />
+    );
+  } else if (def.type === "bool") {
+    control = (
+      <EnumSelect
+        value={value}
+        onChange={commit}
+        disabled={!props.canWrite}
+        ariaLabel={def.name}
+        className="w-[140px]"
+        options={[
+          { value: "", label: "—" },
+          { value: "true", label: "да" },
+          { value: "false", label: "нет" },
+        ]}
+      />
+    );
+  } else if (def.type === "select") {
+    control = (
+      <EnumSelect
+        value={value}
+        onChange={commit}
+        disabled={!props.canWrite}
+        ariaLabel={def.name}
+        className="w-[240px]"
+        options={[{ value: "", label: "—" }, ...opts.map((o) => ({ value: o, label: o }))]}
+      />
+    );
+  } else if (def.type === "person") {
+    control = (
+      <EnumSelect
+        value={value}
+        onChange={commit}
+        disabled={!props.canWrite}
+        ariaLabel={def.name}
+        className="w-[240px]"
+        options={[{ value: "", label: "—" }, ...props.people.map((p) => ({ value: String(p.id), label: p.name }))]}
+      />
+    );
+  } else if (def.type === "location") {
+    control = (
+      <EnumSelect
+        value={value}
+        onChange={commit}
+        disabled={!props.canWrite}
+        ariaLabel={def.name}
+        className="w-[240px]"
+        options={[
+          { value: "", label: "—" },
+          ...props.locations.map((l) => ({ value: String(l.id), label: l.city + (l.room ? " / " + l.room : "") })),
+        ]}
+      />
+    );
+  }
 
   return (
     <Row name={def.name + (def.required ? " *" : "")} desc={!props.canWrite ? "только чтение" : undefined}>
       {control}
       {note ? (
-        <span className={note === "сохраняем…" ? "hint" : "ok-note"} aria-live="polite">
+        <span className={note === "сохраняем…" ? "fs-xs text-muted-foreground" : "fs-xs text-online"} aria-live="polite">
           {note}
         </span>
       ) : null}
@@ -108,101 +149,97 @@ function FieldControl(props: {
 // Модуль не прислан: это не «пусто», а «агент не собрал» (spec §18).
 function Missing(props: { module: string }) {
   return (
-    <div className="pad">
-      <Empty
-        text={"модуль «" + moduleWord(props.module) + "» агент не прислал"}
-        hint="сбор отключён в конфигурации или закончился ошибкой; список модулей — в конфигурации"
-      />
-    </div>
+    <Empty
+      text={"модуль «" + moduleWord(props.module) + "» агент не прислал"}
+      hint="сбор отключён в конфигурации или закончился ошибкой; список модулей — в конфигурации"
+    />
   );
 }
 
 function NetworkTable(props: { list: HwIface[] }) {
   return (
-    <div className="tblwrap">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Интерфейс</th>
-            <th scope="col">MAC-адрес</th>
-            <th scope="col">IPv4</th>
-            <th scope="col">Шлюз</th>
-            <th scope="col" className="num">
-              Скорость
-            </th>
-            <th scope="col">DHCP</th>
-          </tr>
-        </thead>
-        <tbody>
-          {props.list.map((n) => (
-            <tr key={n.name + n.mac}>
-              <td>
-                {n.name} {n.is_primary ? <Badge text="основной" accent /> : null}
-              </td>
-              <td className="mono">{n.mac}</td>
-              <td className="mono">{n.ipv4}</td>
-              <td className="mono">{n.gateway}</td>
-              <td className="num">{n.speed_mbps ? n.speed_mbps + " Мбит/с" : "—"}</td>
-              <td>{n.dhcp ? "да" : "нет"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Table>
+      <TableHeader>
+        <TableRow className="border-b border-border">
+          <TableHead className="h-10 fs-xs">Интерфейс</TableHead>
+          <TableHead className="h-10 fs-xs">MAC-адрес</TableHead>
+          <TableHead className="h-10 fs-xs">IPv4</TableHead>
+          <TableHead className="h-10 fs-xs">Шлюз</TableHead>
+          <TableHead className="h-10 fs-xs text-right tabular-nums">Скорость</TableHead>
+          <TableHead className="h-10 fs-xs">DHCP</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {props.list.map((n) => (
+          <TableRow key={n.name + n.mac}>
+            <TableCell className="fs-s">
+              {n.name} {n.is_primary ? <Badge accent>основной</Badge> : null}
+            </TableCell>
+            <TableCell className="fs-s font-mono">{n.mac}</TableCell>
+            <TableCell className="fs-s font-mono">{n.ipv4}</TableCell>
+            <TableCell className="fs-s font-mono">{n.gateway}</TableCell>
+            <TableCell className="fs-s text-right tabular-nums whitespace-nowrap">
+              {n.speed_mbps ? n.speed_mbps + " Мбит/с" : "—"}
+            </TableCell>
+            <TableCell className="fs-s">{n.dhcp ? "да" : "нет"}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
 function MonitorsTable(props: { list: HwMonitor[] }) {
   return (
-    <div className="tblwrap">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Производитель</th>
-            <th scope="col">Модель</th>
-            <th scope="col">Разрешение</th>
-            <th scope="col">Серийный номер</th>
-            <th scope="col">EDID</th>
-          </tr>
-        </thead>
-        <tbody>
-          {props.list.map((m, i) => (
-            <tr key={m.edid_hash + i}>
-              <td>{m.manufacturer}</td>
-              <td className={m.model ? "" : "empty"}>{m.model}</td>
-              <td className="num">{m.native_w && m.native_h ? m.native_w + " × " + m.native_h : "—"}</td>
-              <td className={m.serial ? "mono" : "empty"}>{m.serial}</td>
-              <td className={m.edid_hash ? "mono" : "empty"}>{m.edid_hash ? m.edid_hash.slice(0, 12) : ""}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Table>
+      <TableHeader>
+        <TableRow className="border-b border-border">
+          <TableHead className="h-10 fs-xs">Производитель</TableHead>
+          <TableHead className="h-10 fs-xs">Модель</TableHead>
+          <TableHead className="h-10 fs-xs text-right tabular-nums">Разрешение</TableHead>
+          <TableHead className="h-10 fs-xs">Серийный номер</TableHead>
+          <TableHead className="h-10 fs-xs">EDID</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {props.list.map((m, i) => (
+          <TableRow key={m.edid_hash + i}>
+            <TableCell className="fs-s font-medium">{m.manufacturer}</TableCell>
+            <TableCell className={"fs-s " + (m.model ? "" : "text-muted-foreground/60")}>{m.model || "—"}</TableCell>
+            <TableCell className="fs-s text-right tabular-nums whitespace-nowrap">
+              {m.native_w && m.native_h ? m.native_w + " × " + m.native_h : "—"}
+            </TableCell>
+            <TableCell className={"fs-s font-mono " + (m.serial ? "" : "text-muted-foreground/60")}>{m.serial || "—"}</TableCell>
+            <TableCell className={"fs-s font-mono " + (m.edid_hash ? "" : "text-muted-foreground/60")}>
+              {m.edid_hash ? m.edid_hash.slice(0, 12) : "—"}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
 function UsersTable(props: { list: HwUser[] }) {
   return (
-    <div className="tblwrap">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Учётная запись</th>
-            <th scope="col">Последний вход</th>
-            <th scope="col">Права</th>
-          </tr>
-        </thead>
-        <tbody>
-          {props.list.map((u) => (
-            <tr key={u.name}>
-              <td>{u.name}</td>
-              <td className="small">{u.last_logon ? fmtStamp(u.last_logon) : "—"}</td>
-              <td>{u.is_admin ? <Badge text="администратор" accent /> : <Badge text="обычная" />}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Table>
+      <TableHeader>
+        <TableRow className="border-b border-border">
+          <TableHead className="h-10 fs-xs">Учётная запись</TableHead>
+          <TableHead className="h-10 fs-xs">Последний вход</TableHead>
+          <TableHead className="h-10 fs-xs">Права</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {props.list.map((u) => (
+          <TableRow key={u.name}>
+            <TableCell className="fs-s font-medium">{u.name}</TableCell>
+            <TableCell className="fs-s text-muted-foreground whitespace-nowrap">{u.last_logon ? fmtStamp(u.last_logon) : "—"}</TableCell>
+            <TableCell className="fs-s">{u.is_admin ? <Badge accent>администратор</Badge> : <Badge>обычная</Badge>}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
@@ -217,8 +254,8 @@ function DiskRow(props: { d: HwDisk }) {
         .filter((x) => x)
         .join(" · ")}
     >
-      {d.system ? <Badge text="системный" accent /> : null}
-      <div style={{ width: 210 }}>
+      {d.system ? <Badge accent>системный</Badge> : null}
+      <div className="w-[210px]">
         <Usage used={size(used)} total={size(d.size_mb)} pct={pct(used, d.size_mb)} />
       </div>
     </Row>
@@ -248,6 +285,7 @@ export function DeviceDetail(props: { code: string; session: Session }) {
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
   const [linkCode, setLinkCode] = useState("");
+  const [revoke, setRevoke] = useState(false);
 
   const load = useCallback(async () => {
     setState("loading");
@@ -301,7 +339,7 @@ export function DeviceDetail(props: { code: string; session: Session }) {
     }
   }
 
-  if (state === "loading") return <Skeleton rows={10} />;
+  if (state === "loading") return <SkeletonRows rows={10} />;
 
   if (!data)
     return (
@@ -322,15 +360,16 @@ export function DeviceDetail(props: { code: string; session: Session }) {
   return (
     <>
       <ErrNote err={err} />
-      <div className="crumbs">
-        <a href="#/devices">Машины</a> / <span className="mono">{dev.code}</span>
+      <div className="mb-2 fs-xs text-muted-foreground">
+        <a href="#/devices">Машины</a> / <span className="font-mono">{dev.code}</span>
       </div>
-      <div className="page-title">{dev.code}</div>
-      <div className="page-sub">
-        {dev.hostname || "имя не прислано"} · последний репорт {ago(dev.last_report_at)}
+      <div className="flex flex-wrap items-baseline gap-3">
+        <span className="fs-xl font-semibold font-mono text-link-code">{dev.code}</span>
+        <span className="fs-m text-muted-foreground">{dev.hostname || "имя не прислано"}</span>
       </div>
+      <div className="fs-xs text-muted-foreground mt-1 mb-6">последний репорт {ago(dev.last_report_at)}</div>
 
-      <div className="tiles">
+      <div className="grid gap-3 mb-6 grid-cols-[repeat(auto-fit,minmax(180px,1fr))]">
         <Tile
           k="Процессор"
           v={cpu ? cpu.cores + " ядер · " + cpu.logical + " потоков" : "—"}
@@ -361,42 +400,42 @@ export function DeviceDetail(props: { code: string; session: Session }) {
         <Tile k="Последний репорт" v={ago(dev.last_report_at)} sub={dev.last_report_at ? fmtStamp(dev.last_report_at) : "репортов не было"} />
       </div>
 
-      <Card title="Машина">
+      <PanelCard title="Машина">
         <Row name="Состояние">
-          <div className="chips">
+          <div className="flex flex-wrap items-center gap-4">
             {dev.state === "blocked" && dev.block_reason ? (
               <Chip state="blocked" text={"заблокировано: " + dev.block_reason} />
             ) : (
               <Chip state={dev.state} />
             )}
             <Chip state={data.online ? "online" : "offline"} />
-            <span className="chip">источник: {dev.source === "agent" ? "агент" : "ручная запись"}</span>
+            <Chip state="linked" text={"источник: " + (dev.source === "agent" ? "агент" : "ручная запись")} />
           </div>
         </Row>
         <Row name="Создана" desc="запись завелась при первом репорте агента">
-          <span className="mono">{fmtStamp(dev.created_at)}</span>
+          <span className="fs-s font-mono whitespace-nowrap">{fmtStamp(dev.created_at)}</span>
         </Row>
         <Row name="Одобрена">
-          <span className="mono">{fmtStamp(dev.approved_at)}</span>
+          <span className="fs-s font-mono whitespace-nowrap">{fmtStamp(dev.approved_at)}</span>
         </Row>
         <Row name="Узнаваемый код машины" desc="не меняется после одобрения">
-          <span className="mono">{dev.code}</span>
+          <span className="fs-s font-mono font-semibold text-link-code">{dev.code}</span>
         </Row>
         <Row name="Идентификатор агента" desc="uuid, по которому агент узнаёт себя после переустановки">
-          <span className="mono">{dev.agent_uuid}</span>
+          <span className="fs-s font-mono break-all">{dev.agent_uuid}</span>
         </Row>
         {can ? (
           <Row name="Действия" stack>
-            <div className="actions">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               {dev.state === "pending" ? (
-                <button className="primary" onClick={() => act("/approve")} disabled={busy}>
+                <Button size="sm" onClick={() => act("/approve")} disabled={busy}>
                   одобрить
-                </button>
+                </Button>
               ) : null}
               {dev.state === "blocked" ? (
-                <button onClick={() => act("/unblock")} disabled={busy}>
+                <Button size="sm" variant="outline" onClick={() => act("/unblock")} disabled={busy}>
                   разблокировать
-                </button>
+                </Button>
               ) : null}
               {dev.state !== "blocked" ? (
                 <form
@@ -404,80 +443,76 @@ export function DeviceDetail(props: { code: string; session: Session }) {
                     e.preventDefault();
                     act("/block", { reason });
                   }}
-                  className="inline-form"
+                  className="flex items-center gap-2"
                 >
-                  <label htmlFor="reason">причина блокировки</label>
-                  <input id="reason" value={reason} onChange={(e) => setReason(e.target.value)} />
-                  <button type="submit" disabled={busy || reason === ""}>
+                  <Label htmlFor="reason" className="fs-xs">
+                    причина блокировки
+                  </Label>
+                  <Input id="reason" value={reason} onChange={(e) => setReason(e.target.value)} className="w-[220px] fs-s" />
+                  <Button size="sm" variant="outline" type="submit" disabled={busy || reason === ""}>
                     заблокировать
-                  </button>
+                  </Button>
                 </form>
               ) : null}
-              <button
-                className="danger"
-                onClick={() => {
-                  if (confirm("отозвать credential? агент перестанет отправлять данные.")) act("/revoke");
-                }}
-                disabled={busy}
-              >
+              <Button size="sm" variant="destructive" onClick={() => setRevoke(true)} disabled={busy}>
                 отозвать credential
-              </button>
+              </Button>
             </div>
           </Row>
         ) : null}
-      </Card>
+      </PanelCard>
 
       {hw.base ? (
-        <Card title="Система">
+        <PanelCard title="Система">
           <Row name="Имя машины">
-            <span>{hw.base.hostname}</span>
+            <span className="fs-s">{hw.base.hostname}</span>
           </Row>
           <Row name="Операционная система">
-            <span>{hw.base.os_name}</span>
+            <span className="fs-s">{hw.base.os_name}</span>
           </Row>
           <Row name="Сборка">
-            <span className="mono">{hw.base.os_build}</span>
+            <span className="fs-s font-mono">{hw.base.os_build}</span>
           </Row>
           <Row name="Разрядность">
-            <span>{hw.base.arch}</span>
+            <span className="fs-s">{hw.base.arch}</span>
           </Row>
           <Row name="Без перезагрузки">
-            <span>{uptime(hw.base.uptime_sec)}</span>
+            <span className="fs-s">{uptime(hw.base.uptime_sec)}</span>
           </Row>
           <Row name="Вошёл в систему">
-            <span>{hw.base.logged_user}</span>
+            <span className="fs-s">{hw.base.logged_user}</span>
           </Row>
           <Row name="Консольный пользователь">
-            <span>{hw.base.console_user}</span>
+            <span className="fs-s">{hw.base.console_user}</span>
           </Row>
-        </Card>
+        </PanelCard>
       ) : (
-        <Card title="Система">
+        <PanelCard title="Система">
           <Missing module="base" />
-        </Card>
+        </PanelCard>
       )}
 
       {cpu ? (
-        <Card title="Процессор">
+        <PanelCard title="Процессор">
           <Row name={cpu.name}>
-            <span className="mono">{cpu.speed_mhz} МГц</span>
+            <span className="fs-s font-mono whitespace-nowrap">{cpu.speed_mhz} МГц</span>
           </Row>
           <Row name="Ядер и потоков">
-            <span className="mono">
+            <span className="fs-s font-mono tabular-nums">
               {cpu.cores} / {cpu.logical}
             </span>
           </Row>
-        </Card>
+        </PanelCard>
       ) : (
-        <Card title="Процессор">
+        <PanelCard title="Процессор">
           <Missing module="cpu" />
-        </Card>
+        </PanelCard>
       )}
 
       {mem ? (
-        <Card title="Память">
+        <PanelCard title="Память">
           <Row name="Всего и занято">
-            <div style={{ width: 240 }}>
+            <div className="w-[240px]">
               <Usage used={size(mem.used_mb)} total={size(mem.total_mb)} pct={pct(mem.used_mb, mem.total_mb)} />
             </div>
           </Row>
@@ -493,81 +528,81 @@ export function DeviceDetail(props: { code: string; session: Session }) {
               {null}
             </Row>
           )}
-        </Card>
+        </PanelCard>
       ) : (
-        <Card title="Память">
+        <PanelCard title="Память">
           <Missing module="memory" />
-        </Card>
+        </PanelCard>
       )}
 
       {disks.length > 0 ? (
-        <Card title="Накопители">
+        <PanelCard title="Накопители">
           {disks.map((d, i) => (
             <DiskRow key={d.serial + i} d={d} />
           ))}
-        </Card>
+        </PanelCard>
       ) : (
-        <Card title="Накопители">
+        <PanelCard title="Накопители">
           <Missing module="disks" />
-        </Card>
+        </PanelCard>
       )}
 
       {hw.gpu && hw.gpu.length > 0 ? (
-        <Card title="Видеокарты">
+        <PanelCard title="Видеокарты">
           {hw.gpu.map((g, i) => (
             <Row key={g.name + i} name={g.name} desc={"видеопамять " + size(g.vram_mb) + (g.driver_version ? " · драйвер " + g.driver_version : "")}>
               {null}
             </Row>
           ))}
-        </Card>
+        </PanelCard>
       ) : (
-        <Card title="Видеокарты">
+        <PanelCard title="Видеокарты">
           <Missing module="gpu" />
-        </Card>
+        </PanelCard>
       )}
 
       {hw.network && hw.network.length > 0 ? (
-        <Card title="Сеть">
+        <PanelCard title="Сеть">
           <NetworkTable list={hw.network} />
-        </Card>
+        </PanelCard>
       ) : (
-        <Card title="Сеть">
+        <PanelCard title="Сеть">
           <Missing module="network" />
-        </Card>
+        </PanelCard>
       )}
 
       {hw.monitors && hw.monitors.length > 0 ? (
-        <Card title="Мониторы">
+        <PanelCard title="Мониторы">
           <MonitorsTable list={hw.monitors} />
-        </Card>
+        </PanelCard>
       ) : (
-        <Card title="Мониторы">
+        <PanelCard title="Мониторы">
           <Missing module="monitors" />
-        </Card>
+        </PanelCard>
       )}
 
       {hw.users && hw.users.length > 0 ? (
-        <Card title="Пользователи Windows">
+        <PanelCard title="Пользователи Windows">
           <UsersTable list={hw.users} />
-        </Card>
+        </PanelCard>
       ) : (
-        <Card title="Пользователи Windows">
+        <PanelCard title="Пользователи Windows">
           <Missing module="users" />
-        </Card>
+        </PanelCard>
       )}
 
       {hw.board || hw.bios ? (
-        <Card title="Плата и BIOS">
+        <PanelCard title="Плата и BIOS">
           {hw.board ? (
             <>
               <Row name="Плата" desc={hw.board.product}>
-                <span>{hw.board.manufacturer}</span>
+                <span className="fs-s">{hw.board.manufacturer}</span>
               </Row>
               <Row name="Серийный номер платы">
-                <span className="mono">{hw.board.serial}</span>
+                <span className="fs-s font-mono break-all">{hw.board.serial}</span>
               </Row>
               <Row name="UUID">
-                <span className="mono">{hw.board.uuid}</span>
+                <span className="fs-s font-mono break-all">{hw.board.uuid}</span>
               </Row>
             </>
           ) : (
@@ -576,41 +611,39 @@ export function DeviceDetail(props: { code: string; session: Session }) {
           {hw.bios ? (
             <>
               <Row name="BIOS" desc={hw.bios.version}>
-                <span>{hw.bios.manufacturer}</span>
+                <span className="fs-s">{hw.bios.manufacturer}</span>
               </Row>
               <Row name="Дата релиза BIOS">
-                <span className="mono">{hw.bios.release_date}</span>
+                <span className="fs-s font-mono whitespace-nowrap">{hw.bios.release_date}</span>
               </Row>
             </>
           ) : (
             <Missing module="bios" />
           )}
-        </Card>
+        </PanelCard>
       ) : null}
 
-      <Card title="Удалённый доступ (RustDesk)">
+      <PanelCard title="Удалённый доступ (RustDesk)">
         {hw.rustdesk ? (
           <>
             <Row name="ID">
-              <span className="mono">{hw.rustdesk.id}</span>
+              <span className="fs-s font-mono">{hw.rustdesk.id}</span>
             </Row>
             <Row name="Версия">
-              <span className="mono">{hw.rustdesk.version}</span>
+              <span className="fs-s font-mono">{hw.rustdesk.version}</span>
             </Row>
             <Row name="Путь конфигурации">
-              <span className="mono">{hw.rustdesk.config_path}</span>
+              <span className="fs-s font-mono break-all">{hw.rustdesk.config_path}</span>
             </Row>
           </>
         ) : (
           <Missing module="rustdesk" />
         )}
-      </Card>
+      </PanelCard>
 
-      <Card title="Учёт" hint="поля заполняет оператор; агент их не трогает">
+      <PanelCard title="Учёт" hint="поля заполняет оператор; агент их не трогает">
         {!defs || defs.length === 0 ? (
-          <div className="pad">
-            <Empty text="полей нет" hint="определения создаются в справочниках" />
-          </div>
+          <Empty text="полей нет" hint="определения создаются в справочниках" />
         ) : (
           defs.map((d) => (
             <FieldControl
@@ -624,17 +657,17 @@ export function DeviceDetail(props: { code: string; session: Session }) {
             />
           ))
         )}
-      </Card>
+      </PanelCard>
 
-      <Card title="Местоположение и связь">
-        <Row name="Наблюдаемый ip" desc="агент присылает ip, с которого шёл репорт">
-          <span className="mono">{dev.seen_public_ip}</span>
+      <PanelCard title="Местоположение и связь">
+        <Row name="Наблюдаемый ip" desc="агент прислает ip, с которого шёл репорт">
+          <span className="fs-s font-mono">{dev.seen_public_ip || "—"}</span>
         </Row>
         <Row name="Наблюдаемый город">
-          <span>{dev.seen_geo}</span>
+          <span className="fs-s">{dev.seen_geo || "—"}</span>
         </Row>
         <Row name="Связь с ручной записью" desc="машина, заведенная руками, привязывается по коду">
-          {dev.linked_device_id ? <Chip state="linked" text={"связано с записью id " + dev.linked_device_id} /> : <span className="hint">связи нет</span>}
+          {dev.linked_device_id ? <Chip state="linked" text={"связано с записью id " + dev.linked_device_id} /> : <span className="fs-xs text-muted-foreground">связи нет</span>}
         </Row>
         {can ? (
           <Row name="Привязать запись" stack>
@@ -643,93 +676,112 @@ export function DeviceDetail(props: { code: string; session: Session }) {
                 e.preventDefault();
                 act("/link", { target_code: linkCode });
               }}
-              className="inline-form"
+              className="flex flex-wrap items-center gap-2"
             >
-              <label htmlFor="link">код машины</label>
-              <input id="link" value={linkCode} onChange={(e) => setLinkCode(e.target.value)} placeholder="KR-XXXX" />
-              <button type="submit" disabled={busy || linkCode === ""}>
+              <Label htmlFor="link" className="fs-xs">
+                код машины
+              </Label>
+              <Input id="link" value={linkCode} onChange={(e) => setLinkCode(e.target.value)} placeholder="KR-XXXX" className="w-[150px] fs-s" />
+              <Button size="sm" type="submit" disabled={busy || linkCode === ""}>
                 связать
-              </button>
+              </Button>
               {dev.linked_device_id ? (
-                <button type="button" onClick={() => act("/unlink")} disabled={busy}>
+                <Button size="sm" variant="outline" type="button" onClick={() => act("/unlink")} disabled={busy}>
                   развязать
-                </button>
+                </Button>
               ) : null}
             </form>
           </Row>
         ) : null}
-      </Card>
+      </PanelCard>
 
-      <Card title="Снимки" hint="каждый репорт хранится отдельным снимком; повтор одного и того же тела не заводится">
+      <PanelCard title="Снимки" hint="каждый репорт хранится отдельным снимком; повтор одного и того же тела не заводится">
         {!data.snapshots || data.snapshots.length === 0 ? (
-          <div className="pad">
-            <Empty text="снимков нет" />
-          </div>
+          <Empty text="снимков нет" />
         ) : (
-          <div className="tblwrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Собрано</th>
-                  <th scope="col">Принято</th>
-                  <th scope="col" className="num">
-                    Размер
-                  </th>
-                  <th scope="col">Контрольная сумма</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.snapshots.map((s) => (
-                  <tr key={s.collected_at + s.sha256}>
-                    <td>{fmtStamp(s.collected_at)}</td>
-                    <td className="small">{fmtStamp(s.accepted_at)}</td>
-                    <td className="num">{(s.size / 1024).toFixed(1)} КБ</td>
-                    <td className="mono">{s.sha256.slice(0, 16)}…</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table>
+            <TableHeader>
+              <TableRow className="border-b border-border">
+                <TableHead className="h-10 fs-xs">Собрано</TableHead>
+                <TableHead className="h-10 fs-xs">Принято</TableHead>
+                <TableHead className="h-10 fs-xs text-right tabular-nums">Размер</TableHead>
+                <TableHead className="h-10 fs-xs">Контрольная сумма</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.snapshots.map((s) => (
+                <TableRow key={s.collected_at + s.sha256}>
+                  <TableCell className="fs-s whitespace-nowrap">{fmtStamp(s.collected_at)}</TableCell>
+                  <TableCell className="fs-s text-muted-foreground whitespace-nowrap">{fmtStamp(s.accepted_at)}</TableCell>
+                  <TableCell className="fs-s text-right tabular-nums">{(s.size / 1024).toFixed(1)} КБ</TableCell>
+                  <TableCell className="fs-s font-mono">{s.sha256.slice(0, 16)}…</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         )}
         {data.first_snapshot_at ? (
-          <div className="pad">
-            <div className="small">первый снимок: {fmtStamp(data.first_snapshot_at)}</div>
-          </div>
+          <div className="fs-xs text-muted-foreground pt-3">первый снимок: {fmtStamp(data.first_snapshot_at)}</div>
         ) : null}
-      </Card>
+      </PanelCard>
 
-      <Card title="Журнал машины">
+      <PanelCard title="Журнал машины">
         {!events || events.length === 0 ? (
-          <div className="pad">
-            <Empty text="событий по машине нет" />
-          </div>
+          <Empty text="событий по машине нет" />
         ) : (
-          <div className="tblwrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Событие</th>
-                  <th scope="col">Кто</th>
-                  <th scope="col">Когда</th>
-                  <th scope="col">Подробности</th>
-                </tr>
-              </thead>
-              <tbody>
-                {events.map((e) => (
-                  <tr key={e.id}>
-                    <td>
-                      <Badge text={eventWord(e.type)} accent={NOTABLE.includes(e.type)} />
-                    </td>
-                    <td>{e.actor}</td>
-                    <td className="small">{fmtStamp(e.at)}</td>
-                    <td className="small">{payloadText(e.payload)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table>
+            <TableHeader>
+              <TableRow className="border-b border-border">
+                <TableHead className="h-10 fs-xs">Событие</TableHead>
+                <TableHead className="h-10 fs-xs">Кто</TableHead>
+                <TableHead className="h-10 fs-xs">Когда</TableHead>
+                <TableHead className="h-10 fs-xs">Подробности</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {events.map((e) => (
+                <TableRow key={e.id}>
+                  <TableCell className="fs-s">
+                    <Badge accent={NOTABLE.includes(e.type)}>{eventWord(e.type)}</Badge>
+                  </TableCell>
+                  <TableCell className="fs-s">{e.actor}</TableCell>
+                  <TableCell className="fs-s text-muted-foreground whitespace-nowrap">{fmtStamp(e.at)}</TableCell>
+                  <TableCell className="fs-s text-muted-foreground">{payloadText(e.payload)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         )}
-      </Card>
+      </PanelCard>
+
+      {/* отзыв credential: отдельный подтверждающий диалог, не confirm() */}
+      <AlertDialog open={revoke} onOpenChange={setRevoke}>
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="fs-m">
+              <span className="flex items-center gap-2">
+                <AlertTriangle className="size-4 text-warn" aria-hidden="true" />
+                Отозвать credential {dev.code}?
+              </span>
+            </AlertDialogTitle>
+            <AlertDialogDescription className="fs-xs">
+              агент перестанет отправлять данные. Восстановить credential можно только выдав новый и переустановив агент.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>отмена</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                setRevoke(false);
+                act("/revoke");
+              }}
+            >
+              отозвать
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

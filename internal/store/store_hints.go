@@ -13,6 +13,7 @@ type DeviceHint struct {
 	DeviceID    int64  `json:"device_id"`
 	CPU         string `json:"cpu"`
 	MemoryMB    int    `json:"memory_mb"`
+	UsedMB      int    `json:"used_mb"`
 	FreeMB      int    `json:"free_mb"`
 	TotalMB     int    `json:"total_mb"`
 	User        string `json:"user"`
@@ -71,7 +72,7 @@ func (s *sqlStore) DeviceHints(ids []int64) (map[int64]DeviceHint, error) {
 				UsedMB  int `json:"used_mb"`
 			}
 			if json.Unmarshal([]byte(body), &v) == nil {
-				h.MemoryMB, h.TotalMB = v.TotalMB, v.TotalMB
+				h.MemoryMB, h.UsedMB, h.TotalMB = v.TotalMB, v.UsedMB, v.TotalMB
 			}
 		case "disks":
 			var v []struct {

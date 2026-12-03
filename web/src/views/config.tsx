@@ -1,10 +1,17 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
-import { Card, Empty, ErrNote, Skeleton } from "../ui";
+import { Empty, EnumSelect, ErrNote, PanelCard, SkeletonRows } from "../ui";
 import { moduleWord } from "../format";
 import { MODULES, type ConfigDoc } from "../types";
+import { Button } from "../components/ui/button";
+import { Checkbox } from "../components/ui/checkbox";
+import { Input } from "../components/ui/input";
+import { Label } from "../components/ui/label";
+import { Textarea } from "../components/ui/textarea";
 
 type Session = { login: string; role: string };
+
+const FORM = "grid max-w-[620px] grid-cols-[minmax(180px,max-content)_1fr] items-center gap-x-4 gap-y-3";
 
 // Конфигурация публикуется сервером: панель отправляет тело, сервер проверяет
 // и подписывает ключом config (spec §4). Секретов в теле нет.
@@ -54,106 +61,125 @@ export function Config(props: { session: Session }) {
     }
   }
 
-  if (state === "loading") return <Skeleton rows={8} />;
+  if (state === "loading") return <SkeletonRows rows={8} />;
 
   return (
     <>
       <ErrNote err={err} />
-      <Card title="Опубликованная конфигурация" hint="агент принимает её по подписи ключа config; версия строго растёт">
+      <PanelCard title="Опубликованная конфигурация" hint="агент принимает её по подписи ключа config; версия строго растёт">
         {current && current.config ? (
           <>
-            <div className="small" style={{ marginBottom: 10 }}>
+            <div className="fs-xs text-muted-foreground mb-3">
               версия {current.config_version}, опубликовал {current.published_by || "—"}
             </div>
-            <pre className="body">{JSON.stringify(current.config, null, 2)}</pre>
+            <pre className="rounded-md bg-secondary p-4 fs-xs font-mono text-muted-foreground whitespace-pre-wrap break-words m-0">
+              {JSON.stringify(current.config, null, 2)}
+            </pre>
           </>
         ) : (
           <Empty text="конфигурации ещё нет" hint="первая публикация задаёт интервал, модули и адреса" />
         )}
-      </Card>
+      </PanelCard>
 
       {doc ? (
-        <Card title="Новая версия">
-          <div className="form">
-            <label htmlFor="cfleet">идентификатор парка</label>
-            <input
+        <PanelCard title="Новая версия">
+          <div className={FORM}>
+            <Label htmlFor="cfleet" className="fs-xs">
+              идентификатор парка
+            </Label>
+            <Input
               id="cfleet"
               value={doc.fleet_id}
               onChange={(e) => setDoc({ ...doc, fleet_id: e.target.value })}
               disabled={!can}
             />
-            <label htmlFor="cver">версия конфигурации</label>
-            <input
+            <Label htmlFor="cver" className="fs-xs">
+              версия конфигурации
+            </Label>
+            <Input
               id="cver"
               inputMode="numeric"
               value={doc.config_version}
               onChange={(e) => setDoc({ ...doc, config_version: Number(e.target.value) || 0 })}
             />
-            <label htmlFor="cint">интервал репорта (секунд)</label>
-            <input
+            <Label htmlFor="cint" className="fs-xs">
+              интервал репорта (секунд)
+            </Label>
+            <Input
               id="cint"
               inputMode="numeric"
               value={doc.interval_sec}
               onChange={(e) => setDoc({ ...doc, interval_sec: Number(e.target.value) || 0 })}
               disabled={!can}
             />
-            <label htmlFor="coff">считать офлайн после (секунд)</label>
-            <input
+            <Label htmlFor="coff" className="fs-xs">
+              считать офлайн после (секунд)
+            </Label>
+            <Input
               id="coff"
               inputMode="numeric"
               value={doc.offline_after_sec}
               onChange={(e) => setDoc({ ...doc, offline_after_sec: Number(e.target.value) || 0 })}
               disabled={!can}
             />
-            <label htmlFor="cpanel">адрес панели</label>
-            <input id="cpanel" value={doc.panel} onChange={(e) => setDoc({ ...doc, panel: e.target.value })} disabled={!can} />
-            <label htmlFor="cchannel">канал обновлений</label>
-            <select
-              id="cchannel"
+            <Label htmlFor="cpanel" className="fs-xs">
+              адрес панели
+            </Label>
+            <Input id="cpanel" value={doc.panel} onChange={(e) => setDoc({ ...doc, panel: e.target.value })} disabled={!can} />
+            <Label htmlFor="cchannel" className="fs-xs">
+              канал обновлений
+            </Label>
+            <EnumSelect
               value={doc.channel}
-              onChange={(e) => setDoc({ ...doc, channel: e.target.value })}
+              onChange={(v) => setDoc({ ...doc, channel: v })}
+              ariaLabel="канал обновлений"
               disabled={!can}
-            >
-              <option value="stable">stable</option>
-              <option value="beta">beta</option>
-            </select>
-            <label htmlFor="cend">адреса серверов (по строке)</label>
-            <textarea
+              className="w-[220px]"
+              options={[
+                { value: "stable", label: "stable" },
+                { value: "beta", label: "beta" },
+              ]}
+            />
+            <Label htmlFor="cend" className="fs-xs">
+              адреса серверов (по строке)
+            </Label>
+            <Textarea
               id="cend"
               rows={3}
               value={endpoints}
               onChange={(e) => setEndpoints(e.target.value)}
               disabled={!can}
             />
-            <label htmlFor="cmod">модули сбора</label>
-            <div className="mods" id="cmod">
+            <div className="fs-xs" id="cmod-label">
+              модули сбора
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-2" role="group" aria-labelledby="cmod-label">
               {MODULES.map((m) => (
-                <label key={m} className="check">
-                  <input
-                    type="checkbox"
+                <div key={m} className="flex items-center gap-2.5">
+                  <Checkbox
+                    id={"cmod-" + m}
                     checked={modules.includes(m)}
                     disabled={!can}
-                    aria-label={moduleWord(m)}
-                    onChange={(e) =>
-                      setModules(e.target.checked ? [...modules, m] : modules.filter((x) => x !== m))
-                    }
+                    onCheckedChange={(v) => setModules(v === true ? [...modules, m] : modules.filter((x) => x !== m))}
                   />
-                  {moduleWord(m)}
-                </label>
+                  <label htmlFor={"cmod-" + m} className="fs-xs text-muted-foreground">
+                    {moduleWord(m)}
+                  </label>
+                </div>
               ))}
             </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 pt-5">
             {can ? (
-              <div className="wide actions">
-                <button className="primary" onClick={publish}>
-                  опубликовать версию {doc.config_version}
-                </button>
-                <span className="hint">версия должна быть выше опубликованной</span>
-              </div>
+              <>
+                <Button onClick={publish}>опубликовать версию {doc.config_version}</Button>
+                <span className="fs-xs text-muted-foreground">версия должна быть выше опубликованной</span>
+              </>
             ) : (
-              <div className="wide hint">публикация — только для оператора</div>
+              <div className="fs-xs text-muted-foreground">публикация — только для оператора</div>
             )}
           </div>
-        </Card>
+        </PanelCard>
       ) : null}
     </>
   );

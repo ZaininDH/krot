@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { api, fmtStamp, ApiError } from "../api";
-import { Badge, Card, Empty, ErrNote, Skeleton } from "../ui";
+import { Badge, Empty, EnumSelect, ErrNote, PanelCard, SkeletonRows } from "../ui";
 import { eventWord, payloadText } from "../format";
+import { Input } from "../components/ui/input";
+import { Label } from "../components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 
 const TYPES = [
   "",
@@ -65,65 +68,86 @@ export function Events() {
   return (
     <>
       <ErrNote err={err} />
-      <div className="filters">
-        <label htmlFor="etype">событие</label>
-        <select id="etype" value={type} onChange={(e) => setType(e.target.value)}>
-          {TYPES.map((t) => (
-            <option key={t} value={t}>
-              {t === "" ? "все" : eventWord(t)}
-            </option>
-          ))}
-        </select>
-        <label htmlFor="eactor">кто</label>
-        <input id="eactor" value={actor} onChange={(e) => setActor(e.target.value)} placeholder="имя оператора" />
-        <label htmlFor="edev">код машины (id)</label>
-        <input id="edev" inputMode="numeric" value={device} onChange={(e) => setDevice(e.target.value)} />
-        <span className="hint">200 последних</span>
+      <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Label htmlFor="etype" className="fs-xs">
+          событие
+        </Label>
+        <EnumSelect
+          value={type}
+          onChange={setType}
+          ariaLabel="тип события"
+          className="w-[220px]"
+          options={TYPES.map((t) => ({ value: t, label: t === "" ? "все" : eventWord(t) }))}
+        />
+        <Label htmlFor="eactor" className="fs-xs">
+          кто
+        </Label>
+        <Input id="eactor" value={actor} onChange={(e) => setActor(e.target.value)} placeholder="имя оператора" className="w-[200px] fs-s" />
+        <Label htmlFor="edev" className="fs-xs">
+          код машины (id)
+        </Label>
+        <Input id="edev" inputMode="numeric" value={device} onChange={(e) => setDevice(e.target.value)} className="w-[110px] fs-s" />
+        <span className="fs-xs text-muted-foreground">200 последних</span>
       </div>
 
-      {state === "loading" ? <Skeleton rows={8} /> : null}
+      {state === "loading" ? <SkeletonRows rows={8} /> : null}
 
       {state === "ok" && (!events || events.length === 0) ? (
         <Empty text="событий нет" hint="журнал пишется на каждое изменение и на каждый репорт" />
       ) : null}
 
       {state === "ok" && events && events.length > 0 ? (
-        <Card title="Журнал" hint="обыдные события приглушены, заметные (железо, уезд, блок, отзыв) — акцентом">
-          <div className="tblwrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Событие</th>
-                  <th scope="col">Машина</th>
-                  <th scope="col">Кто</th>
-                  <th scope="col">Когда</th>
-                  <th scope="col">Подробности</th>
-                </tr>
-              </thead>
-              <tbody>
-                {events.map((e) => {
-                  const code = codes[String(e.device_id)];
-                  return (
-                    <tr key={e.id}>
-                      <td>
-                        <Badge
-                          text={eventWord(e.type)}
-                          accent={["hardware_changed", "machine_left_office", "block", "credential_revoked", "approve"].includes(e.type)}
-                        />
-                      </td>
-                      <td className="code">
-                        {e.device_id ? (code ? <a href={"#/device/" + code}>{code}</a> : e.device_id) : "—"}
-                      </td>
-                      <td>{e.actor}</td>
-                      <td className="small">{fmtStamp(e.at)}</td>
-                      <td className="small">{payloadText(e.payload)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+        <PanelCard title="Журнал" hint="обыдные события приглушены, заметные (железо, уезд, блок, отзыв) — акцентом">
+          <Table>
+            <TableHeader>
+              <TableRow className="border-b border-border">
+                <TableHead className="h-10 fs-xs">Событие</TableHead>
+                <TableHead className="h-10 fs-xs">Машина</TableHead>
+                <TableHead className="h-10 fs-xs">Кто</TableHead>
+                <TableHead className="h-10 fs-xs">Когда</TableHead>
+                <TableHead className="h-10 fs-xs">Подробности</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {events.map((e) => {
+                const code = codes[String(e.device_id)];
+                return (
+                  <TableRow key={e.id}>
+                    <TableCell className="fs-s">
+                      <Badge
+                        accent={[
+                          "hardware_changed",
+                          "machine_left_office",
+                          "block",
+                          "credential_revoked",
+                          "approve",
+                        ].includes(e.type)}
+                      >
+                        {eventWord(e.type)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="fs-s whitespace-nowrap">
+                      {e.device_id ? (
+                        code ? (
+                          <a href={"#/device/" + code} className="font-mono font-semibold text-link-code">
+                            {code}
+                          </a>
+                        ) : (
+                          e.device_id
+                        )
+                      ) : (
+                        <span className="text-muted-foreground/60">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="fs-s">{e.actor}</TableCell>
+                    <TableCell className="fs-s whitespace-nowrap text-muted-foreground">{fmtStamp(e.at)}</TableCell>
+                    <TableCell className="fs-s text-muted-foreground">{payloadText(e.payload)}</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </PanelCard>
       ) : null}
     </>
   );

@@ -106,3 +106,31 @@
     состояние), каждый ряд отдельным отключённым пунктом: пункт меню не
     переносится. Рапорт из лотка убран по просьбе оператора. Подсказка: код,
     версия, состояние.
+
+49. Фронт панели переведён на shadcn/ui (Tailwind v4, Radix, пресет `radix-nova`):
+    `components.json`, `src/components/ui/*`, `src/lib/utils.ts`. `shadcn init`
+    не проходит без путей: `baseUrl` + `paths` `@/*` в `tsconfig.json` и
+    `resolve.alias` в `vite.config.ts` (`@types/node` нужен для `node:url`).
+    `npx shadcn` падает на `ETARGET shadcn@4.24.0` — команда берётся из
+    `node_modules/.bin/shadcn`. `init` добавляет `tw-animate-css` и
+    `shadcn/tailwind.css`; их импорты остаются в `src/index.css`.
+
+50. Отступ текста у краев: причина — `shadcn` Card даёт отступ только
+    `CardHeader`; `CardContent` без класса сидел в карточке без нижнего и
+    правого поля, и формочные сетки (`grid` подписей и полей) касались границы.
+    Принято: `CardContent` = `px-6 pb-6`, ряды карточки (`Row`) с
+    `px-4 py-4`, формы внутри карточки — сетка с `gap-x-4`, кнопки не
+    прижимаются к краю. Проверка — снимки всех шести разделов.
+
+51. Кегли панели называются `fs-*` (`@utility fs-xs..fs-xl`), не `text-*`:
+    `cn` (tailwind-merge) сваливает `text-*` в одну группу с цветовыми
+    `text-ink`, и кегля теряется при слиянии классов. Панель всегда тёмная:
+    токены в `:root`, `color-scheme: dark`, светлой темы нет. Шрифты Inter и
+    JetBrains Mono — jsdelivr `@fontsource-variable` (путь
+    `files/<name>-latin-wght-normal.woff2`).
+
+52. Память в таблице машин: `hint.free_mb` — сумма свободных дисков, занятое
+    памяти по нему считать нельзя (давало «-315 МБ из 16 ГБ»). В `DeviceHint`
+    добавлен `used_mb` из модуля `memory` (тест в `store_hints_test`),
+    таблица показывает «занято из всего» по памяти; свободное дисков
+    остаётся в карточке.

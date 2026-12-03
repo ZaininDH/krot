@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
 import type { Session } from "./api";
 import { Login } from "./views/login";
@@ -8,7 +8,9 @@ import { Events } from "./views/events";
 import { Registry } from "./views/registry";
 import { Users } from "./views/users";
 import { Config } from "./views/config";
-import { Skeleton } from "./ui";
+import { Badge, SkeletonRows } from "./ui";
+import { Button } from "./components/ui/button";
+import { cn } from "./lib/utils";
 
 const NAV = [
   ["devices", "Машины"],
@@ -43,8 +45,8 @@ export function App() {
 
   if (!booted)
     return (
-      <main>
-        <Skeleton rows={8} />
+      <main className="p-6 md:p-8">
+        <SkeletonRows rows={8} />
       </main>
     );
 
@@ -63,26 +65,39 @@ export function App() {
   }
 
   return (
-    <div className="shell">
-      <nav className="sidebar" aria-label="разделы">
-        <div className="wordmark">
-          kr<span>ot</span>
+    <div className="flex min-h-screen flex-col md:flex-row">
+      <nav
+        aria-label="разделы"
+        className="flex shrink-0 flex-col border-b border-border pb-2 md:w-56 md:border-b-0 md:border-r md:pb-4"
+      >
+        <div className="px-5 py-4 font-mono fs-m font-semibold tracking-wide">
+          kr<span className="text-primary">ot</span>
         </div>
-        <div className="side-links">
+        <div className="flex flex-wrap gap-1 px-2 md:flex-col">
           {NAV.map(([v, label]) => (
-            <a key={v} className="side-link" href={"#/" + v} aria-current={view === v ? "page" : undefined}>
+            <a
+              key={v}
+              href={"#/" + v}
+              aria-current={view === v ? "page" : undefined}
+              className={cn(
+                "fs-s rounded-md px-3 py-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+                view === v && "bg-secondary font-medium text-foreground"
+              )}
+            >
               {label}
             </a>
           ))}
         </div>
-        <div className="side-foot">
-          <b>{session.login}</b>
-          <span className="chip">{session.role === "operator" ? "оператор" : "наблюдатель"}</span>
-          <button onClick={logout}>выйти</button>
+        <div className="flex flex-wrap items-center gap-2 px-5 py-4 fs-xs text-muted-foreground md:mt-auto">
+          <b className="text-foreground">{session.login}</b>
+          <Badge>{session.role === "operator" ? "оператор" : "наблюдатель"}</Badge>
+          <Button variant="ghost" size="sm" className="fs-xs h-7 px-2" onClick={logout}>
+            выйти
+          </Button>
         </div>
       </nav>
-      <div className="content">
-        <main>
+      <div className="min-w-0 flex-1">
+        <main className="w-full p-4 md:p-8">
           {view === "devices" ? <Devices /> : null}
           {view === "device" ? <DeviceDetail code={arg} session={session} /> : null}
           {view === "events" ? <Events /> : null}
@@ -100,21 +115,30 @@ export function App() {
 function Export() {
   return (
     <>
-      <div className="page-title">Выгрузка</div>
-      <div className="page-sub">CSV со всеми машинами, полями и железом; кодировка UTF-8</div>
-      <section className="card">
-        <div className="row">
-          <div>
-            <div className="name">Выгрузка машин</div>
-            <div className="desc">поля, железо и состояния всех записей</div>
-          </div>
-          <div className="ctl">
-            <a className="btn primary" href="/api/v1/export.csv">
-              скачать CSV
-            </a>
-          </div>
-        </div>
-      </section>
+      <div className="fs-l font-semibold">Выгрузка</div>
+      <div className="fs-xs text-muted-foreground mt-1 mb-6">
+        CSV со всеми машинами, полями и железом; кодировка UTF-8
+      </div>
+      <PanelRow title="Выгрузка машин" desc="поля, железо и состояния всех записей">
+        <Button asChild>
+          <a href="/api/v1/export.csv">скачать CSV</a>
+        </Button>
+      </PanelRow>
     </>
+  );
+}
+
+// одна строка карточки без заголовка (карточка в виде списка рядов)
+function PanelRow(props: { title: string; desc: string; children: ReactNode }) {
+  return (
+    <div className="rounded-lg border bg-card">
+      <div className="flex items-center justify-between gap-6 px-6 py-5">
+        <div>
+          <div className="fs-s font-semibold">{props.title}</div>
+          <div className="fs-xs text-muted-foreground mt-1">{props.desc}</div>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">{props.children}</div>
+      </div>
+    </div>
   );
 }

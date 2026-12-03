@@ -1,6 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { api, ApiError } from "../api";
 import type { Session } from "../api";
+import { Button } from "../components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
+import { Input } from "../components/ui/input";
+import { Label } from "../components/ui/label";
 
 export function Login(props: { onLogin: (s: Session) => void }) {
   const [login, setLogin] = useState("");
@@ -23,47 +27,59 @@ export function Login(props: { onLogin: (s: Session) => void }) {
   }
 
   return (
-    <main className="login">
-      <div className="wordmark">
-        kr<span>ot</span>
+    <main className="mx-auto w-full max-w-sm px-4 pt-[12vh] pb-10">
+      <div className="mb-6 font-mono fs-xl font-semibold">
+        kr<span className="text-primary">ot</span>
       </div>
-      <section className="card">
-        <h2>Вход в панель</h2>
+      <Card>
+        <CardHeader>
+          <CardTitle className="fs-m">Вход в панель</CardTitle>
+          <CardDescription className="fs-xs">доступ выдаёт оператор панели</CardDescription>
+        </CardHeader>
         {err ? (
-          <div className="err" role="alert">
-            <div className="code">{err.code}</div>
-            <div>{err.message}</div>
-            {err.retry_after > 0 ? <div className="small">повтор через {err.retry_after} с</div> : null}
-            {err.request_id ? <div className="req">request_id: {err.request_id}</div> : null}
+          <div className="mx-6 mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 fs-s" role="alert">
+            <div className="font-semibold text-offline">{err.code}</div>
+            <div className="mt-1">{err.message}</div>
+            {err.retry_after > 0 ? <div className="fs-xs text-muted-foreground mt-1">повтор через {err.retry_after} с</div> : null}
+            {err.request_id ? <div className="fs-xs text-muted-foreground mt-1 font-mono">request_id: {err.request_id}</div> : null}
           </div>
         ) : null}
-        <form onSubmit={submit} className="form">
-          <label htmlFor="login">имя</label>
-          <input
-            id="login"
-            value={login}
-            onChange={(e) => setLogin(e.target.value)}
-            autoComplete="username"
-            autoCapitalize="off"
-            required
-          />
-          <label htmlFor="password">пароль</label>
-          <input
-            id="password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-            required
-          />
-          <div className="wide actions">
-            <button type="submit" className="primary" disabled={busy}>
-              {busy ? "проверяем…" : "войти"}
-            </button>
-            <span className="hint">доступ выдаёт оператор панели</span>
-          </div>
-        </form>
-      </section>
+        <CardContent>
+          <form onSubmit={submit} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="login" className="fs-xs">
+                имя
+              </Label>
+              <Input
+                id="login"
+                value={login}
+                onChange={(e) => setLogin(e.target.value)}
+                autoComplete="username"
+                autoCapitalize="off"
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="password" className="fs-xs">
+                пароль
+              </Label>
+              <Input
+                id="password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+                required
+              />
+            </div>
+            <div className="flex items-center gap-3">
+              <Button type="submit" disabled={busy}>
+                {busy ? "проверяем…" : "войти"}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
     </main>
   );
 }

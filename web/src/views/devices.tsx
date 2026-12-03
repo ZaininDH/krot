@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ago, fmtStamp, ApiError } from "../api";
-import { Bar, Card, Chip, Empty, ErrNote, Skeleton, Tile } from "../ui";
+import { Badge, Bar, Empty, EnumSelect, ErrNote, PanelCard, SkeletonRows, Tile } from "../ui";
 import { kindWord, pct, size } from "../format";
 import type { DevicesResp, Hint, Summary } from "../types";
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import { Label } from "../components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 
 const ONLINE_AFTER_SEC = 10800; // сервер считает живость по этому порогу (spec §7)
 
@@ -12,67 +16,78 @@ function isOnline(dev: { last_report_at: string }): boolean {
   return !isNaN(t) && Date.now() - t <= ONLINE_AFTER_SEC * 1000;
 }
 
+// второстепенные колонки прячутся на узком экране: таблица не растёт в ширину
+const SEC = "hidden md:table-cell";
+
 // DeviceTable: одна таблица для группы машин. Колонки подписаны по-человечески,
 // память — «занято из всего» с полосой, значение пустое читается как «—».
 function DeviceTable(props: { devices: any[]; hints: Record<string, Hint> }) {
   const { devices, hints } = props;
   return (
-    <div className="tblwrap">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Код</th>
-            <th scope="col">Имя машины</th>
-            <th scope="col">За компьютером</th>
-            <th scope="col">Процессор</th>
-            <th scope="col">Память</th>
-            <th className="c-sec">Владелец</th>
-            <th className="c-sec">Город / помещение</th>
-            <th className="c-sec">RustDesk</th>
-            <th scope="col">Последний репорт</th>
-          </tr>
-        </thead>
-        <tbody>
-          {devices.map((d) => {
-            const h: Hint | undefined = hints[String(d.id)];
-            const used = h ? h.memory_mb - h.free_mb : 0;
-            return (
-              <tr key={d.id} className="clickable" onClick={() => (location.hash = "#/device/" + d.code)}>
-                <td className="code">
-                  <a href={"#/device/" + d.code}>{d.code}</a>
-                </td>
-                <td className="host">{d.hostname || "—"}</td>
-                <td className={h?.user ? "" : "empty"}>{h?.user ?? ""}</td>
-                <td className={"c-sec " + (h?.cpu ? "" : "empty")} title={h?.cpu}>
-                  {h?.cpu ?? ""}
-                </td>
-                <td>
-                  {h?.memory_mb ? (
-                    <>
-                      <div className="small" style={{ marginBottom: 3 }}>
-                        {size(used)} из {size(h.memory_mb)}
-                      </div>
-                      <Bar pct={pct(used, h.memory_mb)} />
-                    </>
-                  ) : (
-                    "—"
-                  )}
-                </td>
-                <td className={"c-sec " + (h?.owner ? "" : "empty")}>{h?.owner ?? ""}</td>
-                <td className={"c-sec " + (h?.city ? "" : "empty")}>
-                  {h?.city ? h.city + (h.room ? " / " + h.room : "") : ""}
-                </td>
-                <td className={"c-sec mono " + (h?.rustdesk_id ? "" : "empty")}>{h?.rustdesk_id ? h.rustdesk_id : ""}</td>
-                <td className="small">
-                  {ago(d.last_report_at)}
-                  {d.last_report_at ? <div className="small">{fmtStamp(d.last_report_at)}</div> : null}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <Table>
+      <TableHeader>
+        <TableRow className="border-b border-border">
+          <TableHead className="h-10 fs-xs">Код</TableHead>
+          <TableHead className="h-10 fs-xs">Имя машины</TableHead>
+          <TableHead className="h-10 fs-xs">За компьютером</TableHead>
+          <TableHead className={"h-10 fs-xs " + SEC}>Процессор</TableHead>
+          <TableHead className="h-10 fs-xs">Память</TableHead>
+          <TableHead className={"h-10 fs-xs " + SEC}>Владелец</TableHead>
+          <TableHead className={"h-10 fs-xs " + SEC}>Город / помещение</TableHead>
+          <TableHead className={"h-10 fs-xs " + SEC}>RustDesk</TableHead>
+          <TableHead className="h-10 fs-xs">Последний репорт</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {devices.map((d) => {
+          const h: Hint | undefined = hints[String(d.id)];
+          const used = h ? h.used_mb : 0;
+          return (
+            <TableRow
+              key={d.id}
+              className="cursor-pointer"
+              onClick={() => (location.hash = "#/device/" + d.code)}
+            >
+              <TableCell className="fs-s font-mono font-semibold text-link-code whitespace-nowrap">
+                <a href={"#/device/" + d.code}>{d.code}</a>
+              </TableCell>
+              <TableCell className={"fs-s whitespace-nowrap " + (d.hostname ? "" : "text-muted-foreground/60")}>
+                {d.hostname || "—"}
+              </TableCell>
+              <TableCell className={"fs-s " + (h?.user ? "" : "text-muted-foreground/60")}>{h?.user ?? "—"}</TableCell>
+              <TableCell className={"fs-s " + SEC + " " + (h?.cpu ? "" : "text-muted-foreground/60")} title={h?.cpu}>
+                {h?.cpu ?? "—"}
+              </TableCell>
+              <TableCell className="fs-s">
+                {h?.memory_mb ? (
+                  <div className="w-[130px]">
+                    <div className="fs-xs text-muted-foreground mb-1">
+                      {size(used)} из {size(h.memory_mb)}
+                    </div>
+                    <Bar pct={pct(used, h.memory_mb)} />
+                  </div>
+                ) : (
+                  <span className="text-muted-foreground/60">—</span>
+                )}
+              </TableCell>
+              <TableCell className={"fs-s " + SEC + " " + (h?.owner ? "" : "text-muted-foreground/60")}>
+                {h?.owner ?? "—"}
+              </TableCell>
+              <TableCell className={"fs-s " + SEC + " " + (h?.city ? "" : "text-muted-foreground/60")}>
+                {h?.city ? h.city + (h.room ? " / " + h.room : "") : "—"}
+              </TableCell>
+              <TableCell className={"fs-s font-mono " + SEC + " " + (h?.rustdesk_id ? "" : "text-muted-foreground/60")}>
+                {h?.rustdesk_id ?? "—"}
+              </TableCell>
+              <TableCell className="fs-s whitespace-nowrap">
+                {ago(d.last_report_at)}
+                {d.last_report_at ? <div className="fs-xs text-muted-foreground mt-0.5">{fmtStamp(d.last_report_at)}</div> : null}
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
   );
 }
 
@@ -127,7 +142,7 @@ export function Devices() {
 
   return (
     <>
-      <div className="tiles">
+      <div className="grid gap-3 mb-6 grid-cols-[repeat(auto-fit,minmax(180px,1fr))]">
         <Tile k="Всего машин" v={summary?.total ?? devices.length} />
         <Tile k="Онлайн" v={online.length} sub="репорт был за последние 3 часа" />
         <Tile k="Офлайн" v={offline.length} sub="тихих машин" />
@@ -142,29 +157,42 @@ export function Devices() {
         ) : null}
       </div>
 
-      <div className="filters">
-        <label htmlFor="q">поиск</label>
-        <input
+      <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Label htmlFor="q" className="fs-xs">
+          поиск
+        </Label>
+        <Input
           id="q"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="код, hostname, пользователь, MAC, серийник"
+          className="w-[320px] fs-s"
         />
-        <label htmlFor="fs">состояние</label>
-        <select id="fs" value={fState} onChange={(e) => setFState(e.target.value)}>
-          <option value="">все</option>
-          <option value="pending">ожидает</option>
-          <option value="active">одобрено</option>
-          <option value="blocked">заблокировано</option>
-        </select>
-        <label htmlFor="fc">город</label>
-        <input id="fc" value={fCity} onChange={(e) => setFCity(e.target.value)} placeholder="город" />
-        <span className="hint">обновление каждые 60 с</span>
+        <Label htmlFor="fs" className="fs-xs">
+          состояние
+        </Label>
+        <EnumSelect
+          value={fState}
+          onChange={setFState}
+          ariaLabel="состояние машины"
+          className="w-[170px]"
+          options={[
+            { value: "", label: "все" },
+            { value: "pending", label: "ожидает" },
+            { value: "active", label: "одобрено" },
+            { value: "blocked", label: "заблокировано" },
+          ]}
+        />
+        <Label htmlFor="fc" className="fs-xs">
+          город
+        </Label>
+        <Input id="fc" value={fCity} onChange={(e) => setFCity(e.target.value)} placeholder="город" className="w-[170px] fs-s" />
+        <span className="fs-xs text-muted-foreground">обновление каждые 60 с</span>
       </div>
 
       <ErrNote err={err} />
 
-      {state === "loading" ? <Skeleton rows={8} /> : null}
+      {state === "loading" ? <SkeletonRows rows={8} /> : null}
 
       {state === "ok" && devices.length === 0 ? (
         <Empty
@@ -174,87 +202,88 @@ export function Devices() {
       ) : null}
 
       {state === "ok" && pending.length > 0 ? (
-        <Card title="Ожидают одобрения" hint="агент прислал данные, код закреплён. Одобрение открывает репорты.">
+        <PanelCard title="Ожидают одобрения" hint="агент прислал данные, код закреплён. Одобрение открывает репорты.">
           <DeviceTable devices={pending} hints={hints} />
-          <div className="actions">
+          <div className="flex flex-wrap gap-2 px-4 pt-4">
             {pending.map((d) => (
-              <button key={d.id} onClick={() => (location.hash = "#/device/" + d.code)}>
+              <Button key={d.id} size="sm" onClick={() => (location.hash = "#/device/" + d.code)}>
                 одобрить {d.code}
-              </button>
+              </Button>
             ))}
           </div>
-        </Card>
+        </PanelCard>
       ) : null}
 
       {state === "ok" && online.length > 0 ? (
-        <Card title="Онлайн">
+        <PanelCard title="Онлайн">
           <DeviceTable devices={online} hints={hints} />
-        </Card>
+        </PanelCard>
       ) : null}
 
       {state === "ok" && offline.length > 0 ? (
-        <Card title="Офлайн" hint="репорт не приходил больше 3 часов: машина выключена, сеть недоступна, агент остановлен">
+        <PanelCard title="Офлайн" hint="репорт не приходил больше 3 часов: машина выключена, сеть недоступна, агент остановлен">
           <DeviceTable devices={offline} hints={hints} />
-        </Card>
+        </PanelCard>
       ) : null}
 
       {state === "ok" && blocked.length > 0 ? (
-        <Card title="Заблокировано">
-          <div className="tblwrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Код</th>
-                  <th scope="col">Имя машины</th>
-                  <th scope="col">Причина</th>
-                  <th scope="col">Последний репорт</th>
-                </tr>
-              </thead>
-              <tbody>
-                {blocked.map((d) => (
-                  <tr key={d.id} className="clickable" onClick={() => (location.hash = "#/device/" + d.code)}>
-                    <td className="code">
-                      <a href={"#/device/" + d.code}>{d.code}</a>
-                    </td>
-                    <td className="host">{d.hostname}</td>
-                    <td>
-                      <Chip state="blocked" text={d.block_reason || "причина не указана"} />
-                    </td>
-                    <td className="small">{ago(d.last_report_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+        <PanelCard title="Заблокировано">
+          <Table>
+            <TableHeader>
+              <TableRow className="border-b border-border">
+                <TableHead className="h-10 fs-xs">Код</TableHead>
+                <TableHead className="h-10 fs-xs">Имя машины</TableHead>
+                <TableHead className="h-10 fs-xs">Причина</TableHead>
+                <TableHead className="h-10 fs-xs">Последний репорт</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {blocked.map((d) => (
+                <TableRow
+                  key={d.id}
+                  className="cursor-pointer"
+                  onClick={() => (location.hash = "#/device/" + d.code)}
+                >
+                  <TableCell className="fs-s font-mono font-semibold text-link-code whitespace-nowrap">
+                    <a href={"#/device/" + d.code}>{d.code}</a>
+                  </TableCell>
+                  <TableCell className="fs-s whitespace-nowrap">{d.hostname}</TableCell>
+                  <TableCell className="fs-s">
+                    <Badge className="border-warn/40 bg-warn/10 text-warn">{d.block_reason || "причина не указана"}</Badge>
+                  </TableCell>
+                  <TableCell className="fs-s text-muted-foreground">{ago(d.last_report_at)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </PanelCard>
       ) : null}
 
       {state === "ok" && summary && summary.by_city && summary.by_city.length > 0 ? (
-        <Card title="По городам и помещениям">
-          <div className="tblwrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Город</th>
-                  <th scope="col">Помещение</th>
-                  <th scope="col">Тип</th>
-                  <th scope="col" className="num">Машин</th>
-                </tr>
-              </thead>
-              <tbody>
-                {summary.by_city.map((c, i) => (
-                  <tr key={c.city + c.room + i}>
-                    <td>{c.city}</td>
-                    <td className={c.room ? "" : "empty"}>{c.room}</td>
-                    <td className="small">{kindWord(c.kind)}</td>
-                    <td className="num">{c.count}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+        <PanelCard title="По городам и помещениям">
+          <Table>
+            <TableHeader>
+              <TableRow className="border-b border-border">
+                <TableHead className="h-10 fs-xs">Город</TableHead>
+                <TableHead className="h-10 fs-xs">Помещение</TableHead>
+                <TableHead className="h-10 fs-xs">Тип</TableHead>
+                <TableHead className="h-10 fs-xs text-right tabular-nums">Машин</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {summary.by_city.map((c, i) => (
+                <TableRow key={c.city + c.room + i}>
+                  <TableCell className="fs-s">{c.city}</TableCell>
+                  <TableCell className={"fs-s " + (c.room ? "" : "text-muted-foreground/60")}>{c.room || "—"}</TableCell>
+                  <TableCell className="fs-s text-muted-foreground">{kindWord(c.kind)}</TableCell>
+                  <TableCell className="fs-s text-right tabular-nums whitespace-nowrap">{c.count}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </PanelCard>
       ) : null}
     </>
   );
 }
+

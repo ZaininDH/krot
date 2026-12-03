@@ -55,6 +55,11 @@ func TestDeviceHints(t *testing.T) {
 	if h.MemoryMB != 16384 {
 		t.Fatalf("memory %d", h.MemoryMB)
 	}
+	// занятое память таблицe нужен отдельно: free_mb — сумма дисков, память
+	// по нему не считается (и даёт отрицательное занятое).
+	if h.UsedMB != 7168 {
+		t.Fatalf("used_mb должен прийти из модуля memory, получил %d", h.UsedMB)
+	}
 	if h.FreeMB != 122528 {
 		t.Fatalf("free_mb должен быть суммой дисков, получил %d", h.FreeMB)
 	}

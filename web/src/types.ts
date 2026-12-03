@@ -20,6 +20,7 @@ export type Hint = {
   device_id: number;
   cpu: string;
   memory_mb: number;
+  used_mb: number;
   free_mb: number;
   total_mb: number;
   user: string;
