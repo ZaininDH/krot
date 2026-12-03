@@ -4,6 +4,7 @@ package main
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unsafe"
@@ -11,12 +12,22 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// killStaleTray: снятие лотка, который сидит на прежнем бинарнике. Процесс
-// держит образ exe открытым: переименование занятого файла и снятие
-// krot-agent.exe.old дают Access denied, и самообновление зависает.
-// Смотрим по сеансу: служба живёт в сеансе 0 и себя не трогает; лоток —
-// процесс интерактивного сеанса, который запущен из того же бинарника
-// (или из .old после прежнего обновления).
+// procImageName: полный путь бинарника процесса. Запрос ограниченным правами
+// (QUERY_LIMITED) — процесс чужого сеанса открывается и так.
+func procImageName(pid uint32) string {
+	h, err := windows.OpenProcess(0x1000, false, pid) // QUERY_LIMITED
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(h)
+	var name [1024]uint16
+	size := uint32(len(name))
+	if windows.QueryFullProcessImageName(h, 0, &name[0], &size) != nil {
+		return ""
+	}
+	return strings.ToLower(windows.UTF16ToString(name[:size]))
+}
+
 // staleTrayPIDs: процессы интерактивного сеанса, запущенные из данного
 // бинарника (или из .old после прежнего обновления). Служба живёт в сеансе 0
 // и себя не трогает.
@@ -39,17 +50,7 @@ func staleTrayPIDs(exePath string) []uint32 {
 		if windows.ProcessIdToSessionId(e.ProcessID, &sess) != nil || sess == 0 {
 			continue
 		}
-		h, err := windows.OpenProcess(0x1000, false, e.ProcessID) // QUERY_LIMITED
-		if err != nil {
-			continue
-		}
-		var name [1024]uint16
-		size := uint32(len(name))
-		p := ""
-		if windows.QueryFullProcessImageName(h, 0, &name[0], &size) == nil {
-			p = strings.ToLower(windows.UTF16ToString(name[:size]))
-		}
-		windows.CloseHandle(h)
+		p := procImageName(e.ProcessID)
 		if p == want || p == want+".old" {
 			pids = append(pids, e.ProcessID)
 		}
@@ -57,7 +58,59 @@ func staleTrayPIDs(exePath string) []uint32 {
 	return pids
 }
 
-func killStaleTray(exePath string) {
+// probeKrotProcs: все процессы, в чьём пути есть krot, с сеансом и путём.
+// Списки процессов (Get-Process, CIM, tasklist) лоток не показывают: на живой
+// машине в них только служба, а журнал лотка пишется. Имена процессов
+// Get-Process берёт без расширения, и лоток, поднятый из временного файла
+// обновления (new156.exe) или из krot-agent.exe.old, в них не попадает.
+// Список пишется функцией-колбэком: stdout GUI-бинарника никуда не приходит.
+func probeKrotProcs(exePath string, log func(string)) {
+	want := strings.ToLower(exePath)
+	log("ищем: " + want)
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		log("снимок процессов: " + err.Error())
+		return
+	}
+	defer windows.CloseHandle(snap)
+	var e windows.ProcessEntry32
+	e.Size = uint32(unsafe.Sizeof(e))
+	found := 0
+	for err := windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		p := procImageName(e.ProcessID)
+		if p == "" {
+			// путь недоступен: имя процесса из снимка
+			p = strings.ToLower(windows.UTF16ToString(e.ExeFile[:]))
+		}
+		if !strings.Contains(p, "krot") {
+			continue
+		}
+		var sess uint32
+		windows.ProcessIdToSessionId(e.ProcessID, &sess)
+		kind := "прочий"
+		switch p {
+		case want:
+			kind = "установленный"
+		case want + ".old":
+			kind = "старый"
+		}
+		found++
+		log("pid " + strconv.Itoa(int(e.ProcessID)) + " сеанс " + strconv.Itoa(int(sess)) +
+			" [" + kind + "] " + p)
+	}
+	if found == 0 {
+		log("процессов krot не найдено")
+	}
+}
+
+// killStaleTray: снятие лотка, который сидит на прежнем бинарнике. Процесс
+// держит образ exe открытым: переименование занятого файла и снятие
+// krot-agent.exe.old дают Access denied, и самообновление зависает.
+func killStaleTray(exePath string) { killStaleTrayPIDs(exePath) }
+
+// killStaleTrayPIDs: то же, и возвращает снятые pid — самообновление пишет их
+// в журнал, а stdout GUI-бинарника никуда не приходит
+func killStaleTrayPIDs(exePath string) []uint32 {
 	pids := staleTrayPIDs(exePath)
 	killed := false
 	for _, pid := range pids {
@@ -75,4 +128,5 @@ func killStaleTray(exePath string) {
 		// TerminateProcess может дать Access denied
 		time.Sleep(1500 * time.Millisecond)
 	}
+	return pids
 }

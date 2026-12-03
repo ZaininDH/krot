@@ -53,7 +53,7 @@ func platformLaunchPreview(dir, out string) int {
 func platformWinTest(dir string) {}
 
 // platformTrayProbe: лоток есть только на Windows
-func platformTrayProbe() []string { return nil }
+func platformTrayProbe(dir string) {}
 
 // platformTrayKill: лоток есть только на Windows
-func platformTrayKill() int { return 0 }
+func platformTrayKill(dir string) {}

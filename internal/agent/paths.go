@@ -75,6 +75,11 @@ func PreviewPath(dir string) string { return filepath.Join(dir, "popup.png") }
 // ACE пользователей там ReadAndExecute. Файл создаётся снимком, и он читается.
 func PreviewLogPath(dir string) string { return filepath.Join(dir, "preview.log") }
 
+// ProbeLogPath: журнал поиска процесса лотка. Команды агента собраны без
+// консоли, и их stdout никуда не приходит (проверено: redirect `>` в cmd даёт
+// пустой файл) — диагностика пишется на диск.
+func ProbeLogPath(dir string) string { return filepath.Join(dir, "probe.log") }
+
 // PreviewFlagPath: просьба нарисовать снимок. Снимок рисует лоток: он сидит в
 // интерактивном сеансе пользователя, и только там создаются окна. Служба
 // (LocalSystem) окно создать не может, поэтому она пишет флаг, а лоток по
@@ -106,6 +111,9 @@ func ParsePreviewFlag(text string) (mode, out string) {
 
 // AppendReportLog: результат ручного репорта в журнал.
 func AppendReportLog(dir, msg string) { appendLog(ReportLogPath(dir), msg) }
+
+// AppendProbeLog: шаг поиска лотка в журнал.
+func AppendProbeLog(dir, msg string) { appendLog(ProbeLogPath(dir), msg) }
 
 // AppendPreviewLog: шаг рисования снимка в журнал снимка.
 func AppendPreviewLog(dir, msg string) { appendLog(PreviewLogPath(dir), msg) }

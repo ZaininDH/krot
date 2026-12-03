@@ -98,13 +98,12 @@ func run(args []string) int {
 	case "tray-launch":
 		return platformLaunchTray(dir)
 	case "tray-probe":
-		for _, l := range platformTrayProbe() {
-			fmt.Println(l)
-		}
+		platformTrayProbe(dir)
+		fmt.Println("журнал: " + agent.ProbeLogPath(dir))
 		return 0
 	case "tray-kill":
-		n := platformTrayKill()
-		fmt.Println("лоток снят: " + fmt.Sprint(n))
+		platformTrayKill(dir)
+		fmt.Println("журнал: " + agent.ProbeLogPath(dir))
 		return 0
 	case "win-test":
 		platformWinTest(dir)
