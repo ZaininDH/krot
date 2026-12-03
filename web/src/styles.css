@@ -1,0 +1,475 @@
+/* Terminal Phosphor (spec §6). Тёмная тема одна, radius 0, теней нет.
+   Глубина — тоном и линейками. Движение ≤120 ms. */
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@latest/files/jetbrains-mono-latin-wght-normal.woff2")
+    format("woff2-variations");
+}
+
+:root {
+  --bg: #0b0d0b;
+  --panel: #101310;
+  --ink: #e8e8e6;
+  --ink2: #8b9088;
+  --line: #242824;
+  --amber: #ffb000;
+  --online: #6fbf7a;
+  --offline: #ff5f56;
+  --linked: #7fa7c8;
+
+  /* scale 1.200 */
+  --fs-12: 12px;
+  --fs-14: 14px;
+  --fs-16: 16.8px;
+  --fs-20: 20.2px;
+  --fs-24: 24.2px;
+
+  --row: 30px;
+  --pad: 12px;
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+  font-size: var(--fs-14);
+  line-height: 1.45;
+}
+
+a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: 5px 9px;
+}
+
+button {
+  background: var(--panel);
+  cursor: pointer;
+  transition: border-color 120ms linear, color 120ms linear;
+}
+
+button:hover {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
+
+button:disabled {
+  color: var(--ink2);
+  border-color: var(--line);
+  cursor: not-allowed;
+}
+
+/* Метки секций: bracket-стиль */
+.bracket {
+  font-size: var(--fs-12);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink2);
+}
+
+.label {
+  font-size: var(--fs-12);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink2);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Каркас */
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.top {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  padding: 10px var(--pad);
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.wordmark {
+  font-size: var(--fs-20);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.wordmark span {
+  color: var(--amber);
+}
+
+.top .counts {
+  color: var(--ink2);
+  font-size: var(--fs-12);
+  letter-spacing: 0.06em;
+}
+
+.nav {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.nav a {
+  padding: 4px 8px;
+  color: var(--ink2);
+  font-size: var(--fs-12);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+}
+
+.nav a[aria-current="page"] {
+  color: var(--amber);
+  border-color: var(--line);
+}
+
+.nav a:hover {
+  color: var(--ink);
+}
+
+main {
+  flex: 1;
+  padding: var(--pad);
+  max-width: 1500px;
+  width: 100%;
+}
+
+/* Секция */
+section {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+section > h2 {
+  margin: 0 0 8px;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.grid {
+  display: grid;
+  gap: 2px 22px;
+  grid-template-columns: max-content 1fr;
+  align-items: baseline;
+}
+
+.grid dt,
+.grid .k {
+  color: var(--ink2);
+  font-size: var(--fs-12);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Таблица: hairline-разделители, плотная сетка */
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: var(--fs-14);
+}
+
+th {
+  text-align: left;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink2);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: baseline;
+}
+
+tbody tr:hover td {
+  background: #141715;
+}
+
+tbody tr.clickable {
+  cursor: pointer;
+}
+
+td.num,
+th.num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+td.code {
+  font-weight: 600;
+  color: var(--amber);
+}
+
+td.muted,
+td.empty {
+  color: var(--ink2);
+}
+
+/* Пустое значение поля и 0 различаются (spec §15) */
+td.empty::before {
+  content: "—";
+  color: var(--ink2);
+}
+
+/* Статусы */
+.dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.dot::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: none;
+  background: var(--ink2);
+}
+
+.dot.online::before {
+  background: var(--online);
+}
+
+.dot.offline::before {
+  background: var(--offline);
+}
+
+.dot.linked::before {
+  background: var(--linked);
+}
+
+.dot.pending::before,
+.dot.blocked::before {
+  background: var(--amber);
+}
+
+.dot.offline {
+  color: var(--offline);
+}
+
+.dot.online {
+  color: var(--online);
+}
+
+/* Полоса-метка сигнала */
+.signal {
+  border-left: 3px solid var(--amber);
+  padding-left: 10px;
+}
+
+/* Ошибка: код, сообщение, request_id */
+.err {
+  border: 1px solid var(--offline);
+  background: var(--panel);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.err .code {
+  color: var(--offline);
+  font-weight: 600;
+}
+
+.err .req {
+  color: var(--ink2);
+  font-size: var(--fs-12);
+}
+
+.ok-note {
+  color: var(--online);
+  font-size: var(--fs-12);
+}
+
+.warn-note {
+  color: var(--amber);
+  font-size: var(--fs-12);
+}
+
+/* Skeleton */
+.skel {
+  height: 14px;
+  background: #151815;
+  margin: 8px 0;
+  animation: pulse 120ms ease-in-out 1 alternate;
+}
+
+.skel.w1 { width: 92%; }
+.skel.w2 { width: 74%; }
+.skel.w3 { width: 55%; }
+
+@keyframes pulse {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skel { animation: none; }
+  button { transition: none; }
+  .cursor { animation: none; }
+}
+
+/* Курсор-индикатор ожидания — исчезает при reduced motion */
+.cursor {
+  color: var(--amber);
+  animation: blink 120ms steps(2) infinite;
+}
+
+@keyframes blink {
+  50% { opacity: 0.25; }
+}
+
+/* Формы */
+.form {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: max-content 1fr;
+  align-items: center;
+  max-width: 620px;
+}
+
+.form .wide {
+  grid-column: 1 / -1;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.filters input,
+.filters select {
+  min-width: 0;
+}
+
+.hint {
+  color: var(--ink2);
+  font-size: var(--fs-12);
+}
+
+.empty-state {
+  border: 1px dashed var(--line);
+  padding: 14px;
+  color: var(--ink2);
+}
+
+.mono {
+  font-variant-numeric: tabular-nums;
+}
+
+.small {
+  font-size: var(--fs-12);
+  color: var(--ink2);
+}
+
+.crumbs {
+  margin-bottom: 10px;
+  color: var(--ink2);
+}
+
+.crumbs .code {
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.rowfield {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.inline-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.inline-form label {
+  white-space: nowrap;
+}
+
+.check {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  padding: 2px 6px;
+  color: var(--ink2);
+  font-size: var(--fs-12);
+}
+
+.mods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+pre.body {
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--ink2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -158,12 +158,16 @@ func serve() {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	port := fs.Int("port", 8010, "порт")
 	panel := fs.String("panel", "", "каталог сборки панели (web/dist)")
+	insecure := fs.Bool("insecure-cookie", false, "cookie без Secure: локальный http без TLS")
 	fs.Parse(flag.Args()[1:])
 	st := openStore()
 	srv := api.NewServer(st, api.NewRateLimiter(api.DefaultLimits), geoService(st),
 		os.Getenv("KROT_FLEET"), sessionSecret())
 	if *panel != "" {
 		srv.SetPanelDir(*panel)
+	}
+	if *insecure {
+		srv.SetSecureCookie(false)
 	}
 	if token := os.Getenv("KROT_GITHUB_TOKEN"); token != "" {
 		srv.SetPublisher(api.NewGitHubPublisher(token, os.Getenv("KROT_REPO")))

@@ -12,6 +12,12 @@ node_modules/
 *.db-wal
 *.sqlite
 
+# панель: сборка лежит в репозитории, чтобы docker build не требовал npm
+!web/dist/
+web/dist/*
+!web/dist/assets
+!web/dist/index.html
+
 # собранные бинарники
 bin/
 *.exe

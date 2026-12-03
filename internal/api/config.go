@@ -179,3 +179,7 @@ func (s *Server) registerStatic(mux *http.ServeMux) {
 
 // SetPanelDir включает отдачу панели.
 func (s *Server) SetPanelDir(dir string) { s.panelDir = dir }
+
+// SetSecureCookie: за TLS-прокси cookie Secure; локальный http без TLS — false,
+// иначе панель не получает сессию (spec §10).
+func (s *Server) SetSecureCookie(v bool) { s.secureCookie = v }

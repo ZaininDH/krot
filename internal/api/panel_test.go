@@ -502,3 +502,31 @@ func TestDeviceListHints(t *testing.T) {
 	}
 	_ = csrf
 }
+
+// За TLS-прокси cookie Secure; локальный http без TLS — cookie без Secure,
+// иначе панель не получает сессию (spec §10).
+func TestSecureCookieFlag(t *testing.T) {
+	srv, st := newTestServer(t)
+	addUser(t, st, "boss", "secret-word-1", "operator")
+	srv.SetSecureCookie(false)
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "/api/v1/login", strings.NewReader(`{"login":"boss","password":"secret-word-1"}`))
+	srv.Routes().ServeHTTP(w, r)
+	if w.Code != 200 {
+		t.Fatalf("code %d", w.Code)
+	}
+	for _, c := range w.Result().Cookies() {
+		if c.Secure {
+			t.Fatalf("cookie %s остаётся Secure при insecure-cookie", c.Name)
+		}
+	}
+	srv.SetSecureCookie(true)
+	w = httptest.NewRecorder()
+	r = httptest.NewRequest("POST", "/api/v1/login", strings.NewReader(`{"login":"boss","password":"secret-word-1"}`))
+	srv.Routes().ServeHTTP(w, r)
+	for _, c := range w.Result().Cookies() {
+		if !c.Secure {
+			t.Fatalf("cookie %s потерял Secure по умолчанию", c.Name)
+		}
+	}
+}
