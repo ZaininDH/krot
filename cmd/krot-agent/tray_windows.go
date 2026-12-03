@@ -66,7 +66,11 @@ const (
 	wmTimer         = 0x0113
 	wmUserTray      = 0x0400
 	wmLButtonUp     = 0x0202
-	wmRButtonUp     = 0x0204
+	wmRButtonDown   = 0x0204
+	wmRButtonUp     = 0x0205
+	wmContextMenu   = 0x0104
+	ninSelect       = 0x0400
+	ninKeySelect    = 0x0401
 	wmLButtonDblClk = 0x0203
 
 	nimAdd        = 0
@@ -389,7 +393,15 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		}
 		// событие в младшем слове: сравнивать lParam целиком нельзя (см. TrayEvent)
 		switch ev := uint32(agent.TrayEvent(uint32(lParam))); ev {
-		case wmRButtonUp, wmLButtonUp:
+		case ninSelect, ninKeySelect:
+			// Windows 8+ с версией значка 5 шлёт NIN_SELECT; по нему лоток
+			// открывает меню так же, как по клику
+			if popupBusy {
+				break
+			}
+			key := nativeKey(showMenu(hwnd))
+			trayAction(key)
+		case wmRButtonUp, wmRButtonDown, wmLButtonUp:
 			if popupBusy {
 				// окно уже открыто: повторный клик второго окна не делает
 				break
@@ -403,6 +415,16 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		case wmLButtonDblClk:
 			trayAction("send")
 		}
+		return 0
+	case wmContextMenu:
+		// Windows 11 (build 26100) на правый клик по значку шлёт владельцу
+		// WM_CONTEXTMENU, а не WM_RBUTTONUP: событий правого клика в журнале
+		// не было ни при каком клике, меню не открывалось
+		if popupBusy {
+			return 0
+		}
+		key := nativeKey(showMenu(hwnd))
+		trayAction(key)
 		return 0
 	case wmTimer:
 		switch wParam {

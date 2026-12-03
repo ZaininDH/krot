@@ -19,7 +19,9 @@ var wantMsg = map[string]uint32{
 	"wmTimer":         0x0113,
 	"wmUserTray":      0x0400,
 	"wmLButtonUp":     0x0202,
-	"wmRButtonUp":     0x0204,
+	"wmRButtonUp":     0x0205,
+	"wmRButtonDown":   0x0204,
+	"wmContextMenu":   0x0104,
 	"wmLButtonDblClk": 0x0203,
 	"wmMeasureItem":   0x002C,
 	"wmDrawItem":      0x002B,
@@ -36,6 +38,11 @@ var wantMsg = map[string]uint32{
 	"nimDelete":       2,
 	"nimSetVer":       4,
 }
+
+// WM_RBUTTONUP = 0x205, WM_RBUTTONDOWN = 0x0204, WM_CONTEXTMENU = 0x0104: на
+// Windows 11 (build 26100) правый клик по значку шлёт владельцу WM_CONTEXTMENU,
+// и событий правого клика в журнале лотка не было (только наведение и уход).
+// 0x0204 в прежнем коде значился как «правое отпускание» — это нажатие.
 
 func TestMessageConstantsMatchSDK(t *testing.T) {
 	path := strings.Join([]string{"..", "..", "cmd", "krot-agent", "tray_windows.go"}, string(os.PathSeparator))
