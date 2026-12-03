@@ -206,6 +206,8 @@ func trayPopupPreview(dir, out string) error {
 	popupLog = func(s string) { agent.AppendPreviewLog(dir, "popup: "+s) }
 	defer func() { popupLog = nil }()
 	popupDpi = 96
+	popupPreview = true
+	defer func() { popupPreview = false }()
 	makeFonts()
 	buildPopup(st)
 	if err := createPopup(60, 60); err != nil {
@@ -304,6 +306,13 @@ func buildPopup(st *agent.Status) {
 // createPopup: класс, окно, скругление углов и захват мыши. Ошибка возвращается
 // строкой: окно рисуется на рабочем столе, удалёно увидеть его нельзя, и код
 // Win32 — единственный способ понять, что не создалось.
+// popupPreview: окно снимка. Окно, которое человек не видит, не имеет права
+// перехватывать ввод: SetCapture на окно снимка отдавал наши обработчики мыши
+// на клики пользователя, и любое нажатие закрывало окно (проверено: «закрытие
+// окна» в журнале, popupHwnd = 0, а GetDC(0) — dc экрана: рисование и снимок
+// уходили в чужие пиксели)
+var popupPreview bool
+
 func createPopup(x, y int) error {
 	hInst, _, _ := procGetModuleHandleW.Call(0)
 	if err := ensurePopupClass(hInst); err != nil {
@@ -337,9 +346,11 @@ func createPopup(x, y int) error {
 	if popupLog != nil {
 		popupLog(fmt.Sprintf("показ: swp=%#x show=%#x visible=%#x", swp, sw, vis))
 	}
-	procSetForegroundWindow.Call(hwnd)
-	procSetFocus.Call(hwnd)
-	procSetCapture.Call(hwnd)
+	if !popupPreview {
+		procSetForegroundWindow.Call(hwnd)
+		procSetFocus.Call(hwnd)
+		procSetCapture.Call(hwnd)
+	}
 	// весь прямоугол помечается нуждающимся в рисовании: окно показано под
 	// чужими окнами, область обновления от показа пустая, и WM_PAINT не
 	// приходит (проверено: paint ни разу не вызывался, кадр чёрный)
@@ -400,6 +411,9 @@ func popupWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		return 0
 	case wmLButtonDown:
 		popupCloseMsg = msg
+		if popupPreview {
+			return 0
+		}
 		x, y := int(int16(lParam&0xFFFF)), int(int16(lParam>>16))
 		if x < 0 || y < 0 || x >= popupW || y >= popupH {
 			closePopup(hwnd, "")
@@ -408,6 +422,9 @@ func popupWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		return 0
 	case wmLButtonUp, wmRButtonUp:
 		popupCloseMsg = msg
+		if popupPreview {
+			return 0
+		}
 		x, y := int(int16(lParam&0xFFFF)), int(int16(lParam>>16))
 		if x < 0 || y < 0 || x >= popupW || y >= popupH {
 			closePopup(hwnd, "")
@@ -421,6 +438,9 @@ func popupWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		return 0
 	case wmKeyDown:
 		popupCloseMsg = msg
+		if popupPreview {
+			return 0
+		}
 		switch wParam {
 		case vkDown, vkTab:
 			popupHover = moveHover(1)
@@ -645,6 +665,11 @@ func destroyFonts() {
 // человека, и снимок вышел браузером (проверено). PrintWindow рисует окно в dc
 // независимо от того, чем оно закрыто. PW_CLIENTONLY = 1, PW_RENDERFULLCONTENT = 2
 func captureWindow(hwnd uintptr, w, h int, path string) error {
+	if hwnd == 0 {
+		// dc экрана: окно снимка уже закрыто, и снимок пошел бы поверх
+		// рабочего стола человека
+		return fmt.Errorf("окна нет")
+	}
 	hdc, _, _ := procGetDC.Call(hwnd)
 	if hdc == 0 {
 		return fmt.Errorf("dc окна нет")
