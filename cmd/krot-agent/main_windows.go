@@ -9,6 +9,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/ZaininDH/krot/internal/agent"
 	"golang.org/x/sys/windows/registry"
@@ -44,16 +45,31 @@ type loop struct{ d *agent.Deps }
 // shutdown: shutdown важен при выключении машины — очередь уже на диске.
 func (l *loop) Execute(args []string, r <-chan svc.ChangeRequest, s chan<- svc.Status) (bool, uint32) {
 	stop := make(chan struct{})
-	go agent.RunLoop(l.d, stop)
+	done := make(chan struct{})
+	go func() {
+		agent.RunLoop(l.d, stop)
+		close(done)
+	}()
 	s <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	for {
-		c := <-r
-		switch c.Cmd {
-		case svc.Interrogate:
-			s <- c.CurrentStatus
-		case svc.Stop, svc.Shutdown:
-			close(stop)
-			l.d.Log("служба остановлена")
+		select {
+		case c := <-r:
+			switch c.Cmd {
+			case svc.Interrogate:
+				s <- c.CurrentStatus
+			case svc.Stop, svc.Shutdown:
+				close(stop)
+				l.d.Log("служба остановлена")
+				s <- svc.Status{State: svc.Stopped}
+				return false, 0
+			}
+		case <-done:
+			if l.d.Restart {
+				// служба выходит как отказ: диспетчер служб перезапускает
+				// её по recovery-действию, и она стартует новым бинарником
+				l.d.Log("перезапуск после обновления")
+				return true, 1
+			}
 			s <- svc.Status{State: svc.Stopped}
 			return false, 0
 		}
@@ -139,7 +155,15 @@ func registerService(exePath string) error {
 	if err != nil {
 		return err
 	}
-	return s.Close()
+	defer s.Close()
+	// восстановление: служба перезапускается при выходе с отказом. Именно
+	// так агент поднимается новым бинарником после самообновления
+	if err := s.SetRecoveryActions([]mgr.RecoveryAction{
+		{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
+	}, 0); err != nil {
+		return err
+	}
+	return nil
 }
 
 func startService() error {

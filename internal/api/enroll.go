@@ -47,7 +47,8 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 	canonical := b.Fingerprint.Canonical()
 	hash := b.Fingerprint.Hash()
 
-	// известная машина: обновляем отпечаток, credential не выдаём
+	// известная машина: обновляем отпечаток; credential активный не выдаём
+	// заново, после отзыва оператор выдаёт новый (переустановка агента)
 	if dev, found, err := s.st.DeviceByFingerprintHash(hash); err == nil && found {
 		if dev.State == "blocked" {
 			WriteError(w, r, ErrDeviceBlocked.WithMessage(dev.BlockReason))
@@ -57,7 +58,7 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, r, ErrInvalidJSON.WithMessage(err.Error()))
 			return
 		}
-		WriteJSON(w, r, map[string]any{"device_code": dev.Code, "credential": "", "state": dev.State})
+		s.knownDevice(w, r, dev, b)
 		return
 	}
 
@@ -67,7 +68,7 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, r, ErrDeviceBlocked.WithMessage(dev.BlockReason))
 			return
 		}
-		WriteJSON(w, r, map[string]any{"device_code": dev.Code, "credential": "", "state": dev.State})
+		s.knownDevice(w, r, dev, b)
 		return
 	}
 
@@ -113,6 +114,47 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, r, map[string]any{
 		"device_code": code,
+		"credential":  codes.Format(keyID, secret),
+		"state":       dev.State,
+	})
+}
+
+// knownDevice: машина известна. Активный credential не выдаётся повторно —
+// украденный ключ нельзя обменять на новый (spec §9). Когда оператор отозвал
+// credential, переустановка агента получает новый: отзыв — решение человека в
+// панели, и старый ключ после него мёртв. Новый agent_uuid записывается:
+// переустановка агента выдаёт uuid заново.
+func (s *Server) knownDevice(w http.ResponseWriter, r *http.Request, dev store.Device, b enrollBody) {
+	_, err := s.st.CredentialByDevice(dev.ID)
+	if err == nil {
+		WriteJSON(w, r, map[string]any{"device_code": dev.Code, "credential": "", "state": dev.State})
+		return
+	}
+	if err != store.ErrNotFound {
+		WriteError(w, r, ErrInvalidJSON.WithMessage(err.Error()))
+		return
+	}
+	keyID, secret := codes.KeyID(), codes.KeySecret()
+	at := nowUTC()
+	if err := s.st.AddCredential(store.Credential{
+		KeyID: keyID, SecretHash: store.HashSecret(secret), DeviceID: dev.ID, IssuedAt: at,
+	}); err != nil {
+		WriteError(w, r, ErrInvalidJSON.WithMessage(err.Error()))
+		return
+	}
+	if b.AgentUUID != dev.AgentUUID {
+		if err := s.st.SetAgentUUID(dev.ID, b.AgentUUID); err != nil {
+			WriteError(w, r, ErrInvalidJSON.WithMessage(err.Error()))
+			return
+		}
+	}
+	if err := s.st.AppendEvent(store.Event{Type: "credential_reissued", DeviceID: dev.ID, Actor: "agent",
+		Payload: simpleJSON(map[string]any{"key_id": keyID}), At: at}); err != nil {
+		WriteError(w, r, ErrInvalidJSON.WithMessage(err.Error()))
+		return
+	}
+	WriteJSON(w, r, map[string]any{
+		"device_code": dev.Code,
 		"credential":  codes.Format(keyID, secret),
 		"state":       dev.State,
 	})

@@ -110,6 +110,7 @@ type Store interface {
 	DeviceByCode(code string) (Device, error)
 	DeviceByID(id int64) (Device, error)
 	DeviceByAgentUUID(uuid string) (Device, error)
+	SetAgentUUID(id int64, uuid string) error
 	Approve(id int64, at string) error
 	Block(id int64, reason string) error
 	Unblock(id int64) error

@@ -8,10 +8,35 @@ package agent
 import (
 	"errors"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/ZaininDH/krot/internal/api"
 )
+
+// agentSources: откуда агент читает репозиторий. KROT_SOURCES задаёт зеркало
+// (spec §4: sources[] разрешены); без него — GitHub.
+func agentSources(d *Deps) []string {
+	if v := os.Getenv("KROT_SOURCES"); v != "" {
+		var out []string
+		for _, s := range strings.Split(v, ",") {
+			if s = strings.TrimSpace(s); s != "" {
+				out = append(out, s)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return DefaultSources(envRepo())
+}
+
+func envRepo() string {
+	if v := os.Getenv("KROT_REPO"); v != "" {
+		return v
+	}
+	return "ZaininDH/krot"
+}
 
 // DefaultInterval — интервал по умолчанию; конфигурация его перекрывает
 // (spec §4: интервал задаёт сервер).
@@ -32,7 +57,13 @@ type Deps struct {
 	Config       *api.ConfigDoc
 	Tick         func(time.Duration) <-chan time.Time
 	Stopped      bool
-	Log          func(string)
+	Restart      bool
+	// Update: самообновление. Fetch и ExePath задаются боевым кодом; тесты
+	// подставляют fake-репозиторий. RunUpdate включает проверку канала.
+	Fetch     Fetcher
+	ExePath   string
+	RunUpdate bool
+	Log       func(string)
 }
 
 // Interval: интервал из конфигурации; пустая конфигурация — дефолт.
@@ -55,6 +86,19 @@ func (d *Deps) log(msg string) {
 func RunOnce(d *Deps) error {
 	if d.Stopped {
 		return nil
+	}
+	// обновление раньше сбора: новый бинарник будет запущен перезапуском
+	// службы, и следующий прогон идёт уже новой версией
+	if d.RunUpdate && d.Fetch != nil && d.ExePath != "" {
+		installed, err := Update(d.Fetch, agentSources(d), Channel(d.Config), d.AgentVersion, d.ExePath)
+		if err != nil {
+			d.log("обновление: " + err.Error())
+		}
+		if installed {
+			d.Restart = true
+			d.log("обновление установлено: перезапуск службы")
+			return nil
+		}
 	}
 	raw, err := d.Collect()
 	if err != nil {
@@ -196,6 +240,12 @@ func RunLoop(d *Deps, stop <-chan struct{}) {
 	for {
 		if err := RunOnce(d); err != nil {
 			d.log("прогон: " + err.Error())
+		}
+		if d.Restart {
+			// новый бинарник лежит на диске: служба должна запуститься им.
+			// Цикл заканчивается, восстановление службы (ServiceRestart)
+			// поднимает её через несколько секунд
+			return
 		}
 		select {
 		case <-stop:

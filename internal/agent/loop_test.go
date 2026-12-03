@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -19,6 +20,7 @@ func testDeps(t *testing.T, tr *fakeTransport) *Deps {
 	st := &State{}
 	return &Deps{
 		State: st, StatePath: statePath, QueuePath: queuePath, StatusPath: dir + "/status.json",
+		ExePath:   dir + "/krot-agent.exe",
 		Transport: tr, Hostname: "DESKTOP-DF6TRRN",
 		Collect:      func() ([]byte, error) { return fixture(t, fixMeow), nil },
 		Now:          func() time.Time { return time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC) },
@@ -219,6 +221,46 @@ func TestRunLoopReportsAtStartAndStops(t *testing.T) {
 	if len(tr.calls) < 2 {
 		t.Fatalf("репортов послано: %d, нужен репорт при старте", len(tr.calls))
 	}
+}
+
+// обновление установлено: цикл заканчивается, и служба поднимется новым
+// бинарником (spec §18: цикл не продолжает работу со старым)
+func TestRunLoopStopsAfterUpdate(t *testing.T) {
+	rel, rootJSON := releaseKeyring(t)
+	body := releaseBody(t, "stable", "1.1.0", "https://download.test/krot-agent.exe",
+		fmt.Sprintf("%x", sha256.Sum256([]byte(newExe))))
+	f := releaseFiles(t, rel, rootJSON, body, []byte(newExe))
+	tr := &fakeTransport{AcceptAll: true, replies: []*Response{
+		reply(200, `{"device_code":"KR-ABCD","credential":"krt1_0000dead","state":"approved"}`),
+	}}
+	d := testDeps(t, tr)
+	if err := os.WriteFile(d.ExePath, []byte("старая версия"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	d.Fetch = f
+	d.RunUpdate = true
+	// stop закрыт заранее: цикл должен выйти по обновлению, не дожидаясь
+	// репорта
+	RunLoop(d, closed())
+	if !d.Restart {
+		t.Fatal("перезапуск не запрошен")
+	}
+	raw, err := os.ReadFile(d.ExePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != newExe {
+		t.Fatalf("бинарник не обновлён: %q", raw)
+	}
+	if len(tr.calls) != 0 {
+		t.Fatalf("репорт ушёл после установки обновления: %d", len(tr.calls))
+	}
+}
+
+func closed() chan struct{} {
+	ch := make(chan struct{})
+	close(ch)
+	return ch
 }
 
 // интервал из конфигурации: без конфигурации агент использует дефолт (spec §4)

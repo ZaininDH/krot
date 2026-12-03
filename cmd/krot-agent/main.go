@@ -120,6 +120,9 @@ func deps(dir string) (*agent.Deps, error) {
 		Now:          time.Now,
 		AgentVersion: Version,
 		Config:       cfg,
+		Fetch:        agent.HTTPFetcher{},
+		ExePath:      agent.ExePath(agent.DefaultExeDir()),
+		RunUpdate:    true,
 		Log:          fileLogger(agent.LogPath(dir)),
 	}, nil
 }

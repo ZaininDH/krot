@@ -106,7 +106,7 @@ func InstallExe(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	return atomicWrite(dst, raw)
+	return writeExe(dst, raw)
 }
 
 // UninstallData: снятие службы не трогает данные. Машина остаётся

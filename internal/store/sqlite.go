@@ -110,6 +110,13 @@ func (s *sqlStore) DeviceByAgentUUID(uuid string) (Device, error) {
 	return s.queryDevice("SELECT "+deviceCols+" FROM device WHERE agent_uuid = ?", uuid)
 }
 
+// SetAgentUUID: переустановка агента на известной машине даёт новый uuid;
+// код машины и история снимков остаются (spec §18).
+func (s *sqlStore) SetAgentUUID(id int64, uuid string) error {
+	_, err := s.exec("UPDATE device SET agent_uuid = ? WHERE id = ?", uuid, id)
+	return err
+}
+
 func (s *sqlStore) Approve(id int64, at string) error {
 	_, err := s.exec("UPDATE device SET state = 'active', approved_at = ? WHERE id = ?", at, id)
 	return err
