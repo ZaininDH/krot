@@ -124,6 +124,10 @@ func TestLoginSessionAndRole(t *testing.T) {
 	if !strings.Contains(w.Body.String(), "operator") {
 		t.Fatalf("role message missing: %s", w.Body.String())
 	}
+	// code стабилизирован: роль — отдельный code, не device_pending
+	if !strings.Contains(w.Body.String(), `"code":"role_required"`) {
+		t.Fatalf("role code: %s", w.Body.String())
+	}
 
 	// чужой csrf не принимается
 	w = postAs(t, srv, "/api/v1/devices/KR-ABCD/approve", `{}`, session, "not-a-token")

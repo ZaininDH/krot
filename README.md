@@ -8,9 +8,15 @@
 
 ```
 docker build -t krot .
-docker run -d --name krot --restart unless-stopped -p 8010:8010 \
-  -v /opt/krot/data:/data --env-file /root/.secrets/krot/container.env krot
+docker run -d --name krot --restart unless-stopped \
+  --log-opt max-size=10m --log-opt max-file=3 \
+  -p 8010:8010 -v /opt/krot/data:/data \
+  --env-file /root/.secrets/krot/container.env krot
 ```
+
+Логи контейнера ограничены (10 MiB × 3 файла), чтобы json-лог docker не рос.
+Порт 8010 — plain HTTP; TLS и `krot.zaininlab.ru` делает Nginx Proxy Manager
+(хост 32, сертификат Let's Encrypt id 43).
 
 `container.env`:
 
@@ -36,6 +42,17 @@ docker run --rm -v /opt/krot/data:/data --env-file /root/.secrets/krot/container
 
 Пароль первого аккаунта записан в `/root/.secrets/krot/panel_admin` (600).
 Пароль меняется командой `admin passwd`, аккаунт не пересоздаётся.
+
+## Резервные копии
+
+`scripts/backup.sh` выгружает базу через `krot export -` в
+`/root/backups/krot/<дата>.json` (файл 600, хранятся 14 последних) и падает,
+если выгрузка пустая. Ходит ежедневным systemd-таймером `krot-backup.timer`
+(03:30 UTC, `Persistent=true`). Проверка: `systemctl start krot-backup.service`
+и `journalctl -u krot-backup.service`.
+
+Восстановление на чистом каталоге: `krot import <файл>` (аккаунты, поля,
+устройства, снимки и события).
 
 ## Ключи
 
@@ -76,6 +93,40 @@ krot geo-update -from GeoLite2-City.mmdb
 в репозитории есть генератор тестовой базы (`go run ./scripts/genmmdb`): формат
 настоящий (MaxMind DB 2.0), данные — две сети. Без файла гео молчит: репорты и
 панель работают, событий `machine_left_office` просто нет.
+
+## Агент (Windows)
+
+Машина ставится одной командой от администратора:
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
+```
+
+Скрипт качает бинарник канала `stable` из публичного `ZaininDH/krot`, сверяет
+sha256 из канала, ставит службу `krot-agent` (LocalSystem, AutoStart),
+автозапуск лотка и регистрируется на сервере. Код машины (`KR-XXXX`) присваивает
+сервер; машина попадает в панель со state `pending`, оператор одобряет.
+Креденталов GitHub на машине нет.
+
+Служба репортит при старте и каждые 2 ч: железо, пользователь, диски, RustDesk
+ID, публичный IP и город. Снимок при отсутствии сети кладётся в очередь (500
+событий, 7 дней) и отправляется по своим временам. Три часа без репорта —
+машина offline.
+
+Лоток (значок с кодом машины) поднимается службой в сеанс вошедшего
+пользователя и через HKLM Run при входе; лоток один на сеанс. Лоток показывает
+код машины и итог последнего репорта, меню «отправить сейчас». Логи: служба —
+`C:\ProgramData\krot\agent.log`, лоток — `tray.log`.
+
+Самообновление: агент проверяет канал при старте и по интервалу, ставит только
+строго выше локальной версию из одобренного цепочкой канала (`root` → `release`,
+sha256, `sources[]`). После установки нового файла служба выходит без доклада и
+поднимается recovery-действием (`ServiceRestart`, 5 с). Переезд на новый сервер
+не требует переустановки агента: `config.json` (endpoints) приходит с сервера.
+
+Снятие: `krot-agent.exe uninstall` (служба и автозапуск; данные и очередь
+остаются, credential отзываем в панели). Раскатка по парку —
+`docs/plans/2026-12-03-rollout.md`.
 
 ## Команды
 

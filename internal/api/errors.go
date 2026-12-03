@@ -9,7 +9,7 @@ import (
 	"github.com/ZaininDH/krot/internal/model"
 )
 
-// APIError — один из десяти кодов spec §9. code стабилизирован (ASCII),
+// APIError — один из одиннадцати кодов spec §9. code стабилизирован (ASCII),
 // message — по-русски: агент разбирает code, человек читает message.
 type APIError struct {
 	Code    string
@@ -28,12 +28,14 @@ var (
 	ErrRateLimited        = APIError{"rate_limited", 429, "превышен лимит"}
 	ErrBodyTooLarge       = APIError{"body_too_large", 413, "тело больше 1 MiB"}
 	ErrReleaseUnavailable = APIError{"release_unavailable", 503, "канал не читается"}
+	// роль панели: агент code не разбирает, code добавлен для панели
+	ErrRoleRequired = APIError{"role_required", 403, "нужна роль operator"}
 )
 
-// Codes — все десять; тест сверяет, что список не растёт.
+// Codes — все одиннадцать; тест сверяет, что список не растёт.
 var Codes = []APIError{ErrInvalidJSON, ErrUnknownDevice, ErrDevicePending, ErrDeviceBlocked,
 	ErrCredentialExpired, ErrCredentialMismatch, ErrFieldValidation, ErrRateLimited,
-	ErrBodyTooLarge, ErrReleaseUnavailable}
+	ErrBodyTooLarge, ErrReleaseUnavailable, ErrRoleRequired}
 
 // Error: APIError — это и код ответа, и error: обработчик返回 error,
 // запись ответа приводит к нему.

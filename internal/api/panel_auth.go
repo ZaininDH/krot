@@ -100,7 +100,7 @@ func (s *Server) RequireSession(needOperator bool, next http.Handler) http.Handl
 			return
 		}
 		if needOperator && user.Role != "operator" {
-			WriteError(w, r, ErrDevicePending.WithMessage("нужна роль operator"))
+			WriteError(w, r, ErrRoleRequired)
 			return
 		}
 		// CSRF: панель шлёт токен из cookie в заголовке (spec §10)
