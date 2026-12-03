@@ -229,9 +229,10 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	switch msg {
 	case wmUserTray:
 		if trayDeps != nil {
-			trayDeps.Log("лоток: событие мыши " + fmt.Sprintf("%#x", lParam))
+			trayDeps.Log("лоток: событие мыши " + fmt.Sprintf("%#x (значок %d)", uint32(lParam), agent.TrayIconID(uint32(lParam))))
 		}
-		switch lParam {
+		// событие в младшем слове: сравнивать lParam целиком нельзя (см. TrayEvent)
+		switch ev := uint32(agent.TrayEvent(uint32(lParam))); ev {
 		case wmRButtonUp, wmLButtonUp:
 			switch showMenu(hwnd) {
 			case menuSend:
