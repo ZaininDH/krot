@@ -1,1 +1,1 @@
-{"channel":"stable","version":"1.0.17","assets":[{"name":"krot-agent.exe","url":"https://github.com/ZaininDH/krot/releases/download/v1.0.17/krot-agent.exe","sha256":"e42390a53d91b381049aaf29d7db5f833e3e835960805f1c2545e805fd77579f","os":"windows","arch":"amd64"}]}
+{"channel":"stable","version":"1.0.18","assets":[{"name":"krot-agent.exe","url":"https://github.com/ZaininDH/krot/releases/download/v1.0.18/krot-agent.exe","sha256":"e65ee583cc61832efd8a035ac14a6710a8651485326a2e06116bc9a86fdc95fb","os":"windows","arch":"amd64"}]}
