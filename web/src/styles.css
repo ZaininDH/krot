@@ -240,14 +240,12 @@ label {
 
 .content {
   flex: 1;
-  display: flex;
-  justify-content: center;
+  min-width: 0;
 }
 
 main {
   width: 100%;
-  max-width: 880px;
-  padding: 30px 26px 60px;
+  padding: 30px 28px 60px;
 }
 
 /* Карточка и ряды */
