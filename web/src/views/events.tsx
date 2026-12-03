@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, ApiError } from "../api";
+import { api, fmtStamp, ApiError } from "../api";
 import { Empty, ErrNote, Section, Skeleton } from "../ui";
 
 const TYPES = [
@@ -109,7 +109,7 @@ export function Events() {
                       {e.device_id ? (code ? <a href={"#/device/" + code}>{code}</a> : e.device_id) : "—"}
                     </td>
                     <td>{e.actor}</td>
-                    <td className="small">{e.at}</td>
+                    <td className="small">{fmtStamp(e.at)}</td>
                     <td className="small mono">{e.payload}</td>
                   </tr>
                 );

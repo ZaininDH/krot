@@ -245,9 +245,20 @@ th.num {
   text-align: right;
 }
 
+/* hostname и код не рвём: на узком экране таблица скроллится */
+td.host {
+  white-space: nowrap;
+}
+
+/* код машины не рвётся по символам */
 td.code {
   font-weight: 600;
   color: var(--amber);
+  white-space: nowrap;
+}
+
+.tblwrap {
+  overflow-x: auto;
 }
 
 td.muted,
@@ -351,6 +362,21 @@ td.empty::before {
 @keyframes pulse {
   from { opacity: 0.55; }
   to { opacity: 1; }
+}
+
+/* узкий экран: второстепенные колонки скрываются, таблица скроллится */
+@media (max-width: 700px) {
+  .c-sec {
+    display: none;
+  }
+
+  main {
+    padding: 8px;
+  }
+
+  .nav {
+    margin-left: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

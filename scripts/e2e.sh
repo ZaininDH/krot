@@ -4,7 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PORT=${PORT:-8010}
+# порт: 8010 занят продактив-контейнером, e2e берёт свободный
+PORT=${PORT:-8060}
 BASE="http://127.0.0.1:$PORT"
 DATA=$(mktemp -d)
 SERVER=""
@@ -33,11 +34,18 @@ step "гео: установка офлайн-базы"
 go run ./scripts/genmmdb > "$DATA/mmdb"
 $BIN geo-update -from "$DATA/mmdb" 2>&1 | grep -q 'база установлена'
 
+PANEL=$(dirname "$0")/../web/dist
 step "serve"
-$BIN serve --port "$PORT" &
+# панель подключена: тот же бинарник отдаёт статику; cookie без Secure —
+# локальный http без TLS (за NPM cookie остаются Secure)
+$BIN serve --port "$PORT" ${PANEL:+--panel "$PANEL"} --insecure-cookie &
 SERVER=$!
 sleep 1
 curl -fsS "$BASE/api/v1/healthz" | grep -q '"status":"ok"'
+
+step "панель: статика"
+# index.html собирается с htm, в нем wordmark krot
+[[ -s "$PANEL/index.html" ]] && curl -fsS "$BASE/" | grep -q 'krot'
 
 step "enroll"
 ENROLL='{"agent_uuid":"11111111-1111-1111-1111-111111111111","fingerprint":{"smbios_uuid":"4E6F9C2A-1111","macs":["0A:E0:AF:44:11:22"],"disk_serials":["W5D8"]},"hostname":"MEOW-PC","source":"agent","requested_code":""}'

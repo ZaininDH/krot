@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ago, ApiError } from "../api";
+import { api, ago, fmtStamp, ApiError } from "../api";
 import { Empty, ErrNote, KV, Section, Skeleton } from "../ui";
 import { MODULES, type DetailResp, type FieldDef, type Location, type Person } from "../types";
 
@@ -102,28 +102,46 @@ function FieldControl(props: {
 }
 
 // Разбор снимка: «не собралось» и «пустой модуль» — разные строки (spec §18).
+// Вложенность (memory.slots[], disks[]) разворачивается в пунктирные ключи:
+// String(array) дал бы «[object Object]».
+function flatten(v: unknown, prefix: string, out: { k: string; v: string }[]) {
+  if (Array.isArray(v)) {
+    if (v.length === 0) {
+      out.push({ k: prefix + " (пустой список)", v: "" });
+      return;
+    }
+    v.forEach((item, i) => {
+      const p = prefix ? prefix + "." + (i + 1) : String(i + 1);
+      if (item !== null && typeof item === "object") flatten(item, p, out);
+      else out.push({ k: p, v: String(item) });
+    });
+    return;
+  }
+  if (v !== null && typeof v === "object") {
+    const entries = Object.entries(v as Record<string, unknown>);
+    if (entries.length === 0) {
+      out.push({ k: prefix + " (пустой модуль)", v: "" });
+      return;
+    }
+    for (const [k, x] of entries) {
+      const p = prefix ? prefix + "." + k : k;
+      if (x === "" || x === null || x === undefined) continue;
+      if (typeof x === "object") flatten(x, p, out);
+      else out.push({ k: p, v: String(x) });
+    }
+    return;
+  }
+  out.push({ k: prefix, v: String(v) });
+}
+
 function HwTable(props: { hw: Record<string, unknown> }) {
   const rows: { module: string; k: string; v: string }[] = [];
   for (const m of MODULES) {
     const body = props.hw[m];
-    if (body === undefined) continue;
-    if (Array.isArray(body)) {
-      if (body.length === 0) {
-        rows.push({ module: m, k: "пустой список", v: "" });
-        continue;
-      }
-      body.forEach((item, i) => {
-        for (const [k, v] of Object.entries(item as Record<string, unknown>)) {
-          if (v === "" || v === null || v === undefined) continue;
-          rows.push({ module: m, k: k + " " + (i + 1), v: String(v) });
-        }
-      });
-      continue;
-    }
-    for (const [k, v] of Object.entries(body as Record<string, unknown>)) {
-      if (v === "" || v === null || v === undefined) continue;
-      rows.push({ module: m, k, v: String(v) });
-    }
+    if (body === undefined) continue; // модуль не собирался: строки нет
+    const local: { k: string; v: string }[] = [];
+    flatten(body, "", local);
+    for (const r of local) rows.push({ module: m, k: r.k, v: r.v });
   }
   if (rows.length === 0) return null;
   return (
@@ -253,8 +271,8 @@ export function DeviceDetail(props: { code: string; session: Session }) {
             </span>
           } />
           <KV k="последний репорт" v={ago(dev.last_report_at)} />
-          <KV k="создано" v={dev.created_at} />
-          <KV k="одобрено" v={dev.approved_at} />
+          <KV k="создано" v={fmtStamp(dev.created_at)} />
+          <KV k="одобрено" v={fmtStamp(dev.approved_at)} />
         </div>
         {can ? (
           <div className="actions">
@@ -377,8 +395,8 @@ export function DeviceDetail(props: { code: string; session: Session }) {
             <tbody>
               {data.snapshots.map((s) => (
                 <tr key={s.collected_at + s.sha256}>
-                  <td>{s.collected_at}</td>
-                  <td className="small">{s.accepted_at}</td>
+                  <td>{fmtStamp(s.collected_at)}</td>
+                  <td className="small">{fmtStamp(s.accepted_at)}</td>
                   <td className="num">{s.size} Б</td>
                   <td className="small mono">{s.sha256.slice(0, 16)}…</td>
                 </tr>
@@ -386,7 +404,7 @@ export function DeviceDetail(props: { code: string; session: Session }) {
             </tbody>
           </table>
         )}
-        {data.first_snapshot_at ? <div className="small">первый снимок: {data.first_snapshot_at}</div> : null}
+        {data.first_snapshot_at ? <div className="small">первый снимок: {fmtStamp(data.first_snapshot_at)}</div> : null}
       </Section>
 
       <Section label="events">
@@ -407,7 +425,7 @@ export function DeviceDetail(props: { code: string; session: Session }) {
                 <tr key={e.id}>
                   <td className="signal">{e.type}</td>
                   <td>{e.actor}</td>
-                  <td className="small">{e.at}</td>
+                  <td className="small">{fmtStamp(e.at)}</td>
                   <td className="small mono">{e.payload}</td>
                 </tr>
               ))}

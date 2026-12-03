@@ -64,6 +64,19 @@ export function fmtSize(mb: number): string {
   return mb + " МБ";
 }
 
+// RFC3339 сервер пишет в UTC с миллисекундами; в tables это шум. Компактно:
+// «2026-12-03 00:09:18» в местном времени.
+export function fmtStamp(s: string): string {
+  if (!s) return "—";
+  const d = new Date(s);
+  if (isNaN(d.getTime())) return s;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+    " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds())
+  );
+}
+
 export function fmtTime(s: string): string {
   if (!s) return "—";
   const d = new Date(s);

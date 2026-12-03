@@ -100,7 +100,8 @@ export function Devices() {
       ) : null}
 
       {state === "ok" && devices.length > 0 ? (
-        <table>
+        <div className="tblwrap">
+          <table>
           <thead>
             <tr>
               <th>код</th>
@@ -129,7 +130,7 @@ export function Devices() {
                   <td className="code">
                     <a href={"#/device/" + d.code}>{d.code}</a>
                   </td>
-                  <td>{d.hostname || "—"}</td>
+                  <td className="host">{d.hostname || "—"}</td>
                   <td>
                     {d.state === "blocked" && d.block_reason ? (
                       <span className="dot blocked" title={d.block_reason}>
@@ -148,11 +149,11 @@ export function Devices() {
                   </td>
                   <td className={h?.city ? "" : "empty"}>{h?.city ? h.city + (h.room ? " / " + h.room : "") : ""}</td>
                   <td className={h?.owner ? "" : "empty"}>{h?.owner ?? ""}</td>
-                  <td className={h?.user ? "" : "empty"}>{h?.user ?? ""}</td>
-                  <td className={h?.cpu ? "" : "empty"}>{h?.cpu ?? ""}</td>
-                  <td className="num">{h?.memory_mb ? fmtSize(h.memory_mb) : "—"}</td>
-                  <td className="num">{h?.free_mb ? fmtSize(h.free_mb) : "—"}</td>
-                  <td className={h?.rustdesk_id ? "" : "empty"}>
+                  <td className={"c-sec " + (h?.user ? "" : "empty")}>{h?.user ?? ""}</td>
+                  <td className={"c-sec " + (h?.cpu ? "" : "empty")}>{h?.cpu ?? ""}</td>
+                  <td className="c-sec num">{h?.memory_mb ? fmtSize(h.memory_mb) : "—"}</td>
+                  <td className="c-sec num">{h?.free_mb ? fmtSize(h.free_mb) : "—"}</td>
+                  <td className={"c-sec " + (h?.rustdesk_id ? "" : "empty")}>
                     {h?.rustdesk_id ? h.rustdesk_id + " " + (h.rustdesk_version ?? "") : ""}
                   </td>
                   <td className="small">{ago(d.last_report_at)}</td>
@@ -161,6 +162,7 @@ export function Devices() {
             })}
           </tbody>
         </table>
+        </div>
       ) : null}
 
       {summary && summary.offline && summary.offline.length > 0 ? (
@@ -179,7 +181,7 @@ export function Devices() {
                   <td className="code">
                     <a href={"#/device/" + o.code}>{o.code}</a>
                   </td>
-                  <td>{o.hostname}</td>
+                  <td className="host">{o.hostname}</td>
                   <td className="small">{ago(o.last_report_at)}</td>
                 </tr>
               ))}
