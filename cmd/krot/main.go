@@ -65,7 +65,7 @@ func usage() {
   verify <key> <file> <sig>           проверка подписи
   authorize <config|release>           root подписывает ключ роли
   check <role> <file> <sig|@файл>       проверка цепочки по root.json
-  publish <file> [<file.sig>]         публикация в публичный репозиторий
+  publish [-at <путь_в_репозитории>] <файл> [<файл.sig>]   публикация в публичный репозиторий
   export <file>                       выгрузить устройства, credential, историю
   import <file>                       загрузить выгрузку
   migrate-db <из> <в>                 SQLite -> PostgreSQL
@@ -300,12 +300,28 @@ func verifyCmd(args []string) {
 	fmt.Println("подпись проходит")
 }
 
+// publishCmd: файл в репозиторий. Путь внутри репозитория задаётся -at:
+// канал лежит в releases/, а локальный файл лежит в каталоге сборки, и
+// filepath.Base даёт имя в корне репозитория — публикация уезжала не туда.
 func publishCmd(args []string) {
+	fs := flag.NewFlagSet("publish", flag.ExitOnError)
+	at := fs.String("at", "", "путь внутри репозитория (например releases/stable.json)")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "publish [-at <путь_в_репозитории>] <файл> [<файл.sig>]")
+	}
 	if len(args) < 1 {
 		usage()
 		os.Exit(2)
 	}
-	body, err := os.ReadFile(args[0])
+	if err := fs.Parse(args); err != nil {
+		fatal(err)
+	}
+	if fs.NArg() < 1 {
+		fs.Usage()
+		os.Exit(2)
+	}
+	file := fs.Arg(0)
+	body, err := os.ReadFile(file)
 	if err != nil {
 		fatal(err)
 	}
@@ -315,20 +331,28 @@ func publishCmd(args []string) {
 		fatal(fmt.Errorf("нужны KROT_GITHUB_TOKEN и KROT_REPO"))
 	}
 	pub := api.NewGitHubPublisher(token, repo)
-	name := filepath.Base(args[0])
+	name := *at
+	if name == "" {
+		name = filepath.Base(file)
+	}
 	if err := pub.Publish(name, body, "krot publish "+name, "krot-cli"); err != nil {
 		fatal(err)
 	}
 	fmt.Println("опубликовано:", name)
-	if len(args) > 1 {
-		sig, err := os.ReadFile(args[1])
+	if fs.NArg() > 1 {
+		sig, err := os.ReadFile(fs.Arg(1))
 		if err != nil {
 			fatal(err)
 		}
-		if err := pub.Publish(name+".sig", sig, "krot publish "+name+".sig", "krot-cli"); err != nil {
+		// подпись кладётся рядом с файлом: releases/stable.sig
+		signame := name + ".sig"
+		if i := strings.LastIndex(name, "."); i >= 0 {
+			signame = name[:i] + ".sig"
+		}
+		if err := pub.Publish(signame, sig, "krot publish "+signame, "krot-cli"); err != nil {
 			fatal(err)
 		}
-		fmt.Println("опубликовано:", name+".sig")
+		fmt.Println("опубликовано:", signame)
 	}
 }
 
