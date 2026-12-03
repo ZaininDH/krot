@@ -192,4 +192,20 @@ c=$(KROT_DATA="$DATA2" $BIN export - | py "import sys,json;print(len(json.load(s
 k=$(KROT_DATA="$DATA2" $BIN export - | py "import sys,json;print(len(json.load(sys.stdin)['users']))")
 [[ "$k" == 2 ]]
 
+step "инсталлятор"
+# iex (iwr ...) исполняет текст как единое выражение: BOM перед # ломает
+# первую строку (PowerShell видит командой текст комментария), кириллица без
+# BOM читается как ANSI. Скрипт должен быть ASCII и начинаться с #
+ps="scripts/install.ps1"
+if head -c 3 "$ps" | od -An -tx1 | tr -d ' \n' | grep -q '^efbbbf'; then
+  echo "BOM в инсталляторе: iex (iwr ...) ломает первую строку"; exit 1
+fi
+[[ $(head -c 1 "$ps") == "#" ]]
+nonascii=$(tr -cd '\200-\377' < "$ps" | wc -c)
+[[ "$nonascii" == 0 ]] || { echo "не-ASCII в инсталляторе"; exit 1; }
+grep -q 'WindowsBuiltInRole' "$ps"   # проверка прав до скачивания
+grep -q 'install.log' "$ps"          # журнал установки печатается
+grep -q 'status.json' "$ps"
+grep -q 'sha256' "$ps"
+
 echo "E2E: пройдено"
