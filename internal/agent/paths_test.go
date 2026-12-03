@@ -2,6 +2,7 @@ package agent
 
 import (
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -43,5 +44,26 @@ func TestTrayExitFlag(t *testing.T) {
 	}
 	if TrayExitRequested(dir) {
 		t.Fatal("флаг остался после снятия")
+	}
+}
+
+func TestAppendInstallLog(t *testing.T) {
+	dir := t.TempDir()
+	AppendInstallLog(dir, "установка начинается")
+	AppendInstallLog(dir, "служба: Access is denied")
+	body, err := os.ReadFile(InstallLogPath(dir))
+	if err != nil {
+		t.Fatalf("журнал не пишется: %v", err)
+	}
+	s := string(body)
+	if !strings.Contains(s, "установка начинается") || !strings.Contains(s, "Access is denied") {
+		t.Fatalf("шаги журнала потеряны: %q", s)
+	}
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("строк: %d, нужно 2", len(lines))
+	}
+	if !strings.HasPrefix(lines[0], "20") {
+		t.Fatalf("нет метки времени: %q", lines[0])
 	}
 }

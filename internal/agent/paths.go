@@ -7,9 +7,11 @@ package agent
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 )
 
 // DefaultDir: каталог данных. KROT_AGENT_DIR задаёт его явно (тесты, тестовая
@@ -50,6 +52,26 @@ func TrayLogPath(dir string) string { return filepath.Join(dir, "tray.log") }
 // призрак: процесс мёртв, запись видна, клики по ней не доходят.
 func TrayExitPath(dir string) string { return filepath.Join(dir, "tray-exit.flag") }
 func ExePath(dir string) string      { return filepath.Join(dir, "krot-agent.exe") }
+
+// InstallLogPath: журнал установки. Бинарник собран без консоли (рядом с
+// значком не должно висеть чёрное окно), и `install` не печатает ни в консоль,
+// ни в stderr: отказ вида «Access is denied» оператор не увидит, пока журнал не
+// пишется на диск. Скрипт установки печатает хвост этого журнала.
+func InstallLogPath(dir string) string { return filepath.Join(dir, "install.log") }
+
+// AppendInstallLog: шаг установки в журнал. Каталог создаётся заранее: первая
+// запись может быть и про отказ.
+func AppendInstallLog(dir, msg string) {
+	if EnsureDir(dir) != nil {
+		return
+	}
+	f, err := os.OpenFile(InstallLogPath(dir), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s %s\n", time.Now().UTC().Format(time.RFC3339), msg)
+}
 
 // RequestTrayExit: служба просит лоток выйти. Флаг остаётся на диске: лоток
 // поднимается новым бинарником, и флаг ставится заново при каждом обновлении.

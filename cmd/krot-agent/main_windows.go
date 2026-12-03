@@ -12,12 +12,18 @@ import (
 	"time"
 
 	"github.com/ZaininDH/krot/internal/agent"
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
 const serviceName = "krot-agent"
+
+// procIsUserAnAdmin: проверка прав. Установка создаёт службу и пишет в
+// Program Files — без административного токента это «Access is denied», и без
+// консоли сообщение никуда не попадает.
+var procIsUserAnAdmin = windows.NewLazySystemDLL("shell32.dll").NewProc("IsUserAnAdmin")
 
 // platformRun: службу запускает диспетчер служб, и цикл живёт под его
 // управлением (stop-запрос останавливает отправку). Из интерактивного сеанса
@@ -97,14 +103,22 @@ func (l *loop) Execute(args []string, r <-chan svc.ChangeRequest, s chan<- svc.S
 }
 
 func platformInstall(dir string) int {
+	agent.AppendInstallLog(dir, "установка начинается")
+	if r, _, _ := procIsUserAnAdmin.Call(); r == 0 {
+		agent.AppendInstallLog(dir, "нужен запуск от администратора: служба и Program Files без прав не создаются")
+		fmt.Fprintln(os.Stderr, "нужен запуск от администратора")
+		return 1
+	}
 	exe, err := os.Executable()
 	if err != nil {
+		agent.AppendInstallLog(dir, "бинарник не найден: "+err.Error())
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	exeDir := agent.DefaultExeDir()
 	dst := agent.ExePath(exeDir)
 	if err := agent.EnsureDir(exeDir); err != nil {
+		agent.AppendInstallLog(dir, "каталог "+exeDir+": "+err.Error())
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
@@ -115,21 +129,26 @@ func platformInstall(dir string) int {
 	killStaleTray(dst)
 	if exe != dst {
 		if err := agent.InstallExe(exe, dst); err != nil {
+			agent.AppendInstallLog(dir, "бинарник в "+dst+": "+err.Error())
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
 	}
 	if err := registerService(dst); err != nil {
+		agent.AppendInstallLog(dir, "служба: "+err.Error())
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	if err := autostartTray(dst); err != nil {
+		agent.AppendInstallLog(dir, "автозапуск лотка: "+err.Error())
 		fmt.Fprintln(os.Stderr, "автозапуск лотка: "+err.Error())
 	}
 	if err := startService(); err != nil {
+		agent.AppendInstallLog(dir, "старт службы: "+err.Error())
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	agent.AppendInstallLog(dir, "служба установлена: "+dst)
 	fmt.Println("служба установлена: " + dst)
 	fmt.Println("данные: " + dir)
 	return 0
