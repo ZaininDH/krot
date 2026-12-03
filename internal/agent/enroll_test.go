@@ -11,7 +11,7 @@ import (
 
 // fakeTransport: ответы по порядку, вызовы записываются — сеть не трогается
 type fakeTransport struct {
-	replies []Response
+	replies []*Response
 	calls   []Call
 }
 
@@ -28,11 +28,11 @@ func (f *fakeTransport) Post(path string, body []byte, cred string) (*Response, 
 	}
 	r := f.replies[0]
 	f.replies = f.replies[1:]
-	return &r, nil
+	return r, nil
 }
 
-func reply(status int, body string) Response {
-	r := Response{Status: status}
+func reply(status int, body string) *Response {
+	r := &Response{Status: status}
 	var d map[string]any
 	if json.Unmarshal([]byte(body), &d) == nil {
 		if e, ok := d["error"].(map[string]any); ok {
@@ -55,7 +55,7 @@ func testFingerprint() model.Fingerprint {
 
 // enroll даёт credential и код машины; состояние сохраняется
 func TestEnrollGivesCredentialAndCode(t *testing.T) {
-	tr := &fakeTransport{replies: []Response{reply(200,
+	tr := &fakeTransport{replies: []*Response{reply(200,
 		`{"device_code":"KR-ABCD","credential":"krt1_0000dead_aaaa","state":"pending"}`)}}
 	st := &State{}
 	if err := Enroll(tr, st, testFingerprint(), "MEOW-PC"); err != nil {
@@ -93,7 +93,7 @@ func TestEnrollGivesCredentialAndCode(t *testing.T) {
 // меняется (spec §9: украденный ключ не обменивается на новый)
 func TestRepeatEnrollKeepsSavedCredential(t *testing.T) {
 	st := &State{UUID: "11111111-1111-1111-1111-111111111111", Credential: "krt1_0000dead_aaaa", Code: "KR-ABCD"}
-	tr := &fakeTransport{replies: []Response{reply(200,
+	tr := &fakeTransport{replies: []*Response{reply(200,
 		`{"device_code":"KR-ABCD","credential":"","state":"approved"}`)}}
 	if err := Enroll(tr, st, testFingerprint(), "MEOW-PC"); err != nil {
 		t.Fatal(err)
@@ -111,7 +111,7 @@ func TestRepeatEnrollKeepsSavedCredential(t *testing.T) {
 
 // машина в листе ожидания — это не ошибка: агент работает дальше
 func TestEnrollPendingIsNotAnError(t *testing.T) {
-	tr := &fakeTransport{replies: []Response{reply(200,
+	tr := &fakeTransport{replies: []*Response{reply(200,
 		`{"device_code":"KR-ABCD","credential":"krt1_0000dead_aaaa","state":"pending"}`)}}
 	st := &State{}
 	if err := Enroll(tr, st, testFingerprint(), "MEOW-PC"); err != nil {
@@ -123,7 +123,7 @@ func TestEnrollPendingIsNotAnError(t *testing.T) {
 // а не новая машина (spec §7)
 func TestEnrollFailureKeepsUUID(t *testing.T) {
 	st := &State{UUID: "11111111-1111-1111-1111-111111111111", Credential: "krt1_0000dead_aaaa"}
-	tr := &fakeTransport{replies: []Response{reply(403,
+	tr := &fakeTransport{replies: []*Response{reply(403,
 		`{"error":{"code":"device_blocked","message":"машина заблокирована"}}`)}}
 	err := Enroll(tr, st, testFingerprint(), "MEOW-PC")
 	if err == nil {
@@ -142,7 +142,7 @@ func TestEnrollFailureKeepsUUID(t *testing.T) {
 
 // fingerprint не опознаёт машину — enroll не делается, на сервер тело не уходит
 func TestEnrollNeedsValidFingerprint(t *testing.T) {
-	tr := &fakeTransport{replies: []Response{reply(200, `{}`)}}
+	tr := &fakeTransport{replies: []*Response{reply(200, `{}`)}}
 	st := &State{}
 	err := Enroll(tr, st, model.Fingerprint{}, "MEOW-PC")
 	if err == nil {
