@@ -44,7 +44,8 @@ func printsToConsole(args []string) bool {
 		return true
 	}
 	switch args[0] {
-	case "run", "tray", "tray-launch":
+	case "run", "tray", "tray-launch", "tray-probe", "tray-kill", "tray-preview",
+		"tray-request-preview", "win-test":
 		return false
 	}
 	return true

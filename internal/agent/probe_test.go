@@ -32,3 +32,17 @@ func TestTrayProbeWritesToLogFile(t *testing.T) {
 		}
 	}
 }
+
+// AppendProbeLog должен создавать файл: диагностика пишется на диск, потому
+// что stdout агента (GUI-сборка) недоступен удалённому оператору.
+func TestAppendProbeLogCreatesFile(t *testing.T) {
+	dir := t.TempDir()
+	AppendProbeLog(dir, "проба")
+	b, err := os.ReadFile(ProbeLogPath(dir))
+	if err != nil {
+		t.Fatalf("probe.log не создан: %v", err)
+	}
+	if !strings.Contains(string(b), "проба") {
+		t.Errorf("журнал пустой: %q", string(b))
+	}
+}

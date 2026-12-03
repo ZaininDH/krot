@@ -191,3 +191,15 @@
     `popup_windows.go`, `menu_windows.go`, `launch_windows.go`,
     `proc_windows.go`, `session_windows.go` никогда не были в репозитории.
     Бинарники якорятся: `/krot-agent`, `/krot-agent.exe`.
+
+61. Диагностика лотка пишется на диск, stdout ловится только через cmd. Агент
+    собирается без консоли, и вывод команд (`version`, `tray-probe`, `tray-kill`)
+    доходит только когда задача запускает `cmd.exe /c "exe" команда > log 2>&1`:
+    `AttachConsole(ATTACH_PARENT_PROCESS)` цепляется к консоли cmd. Через
+    `powershell -EncodedCommand` вывод терялся (файл 0 байт, команда молчала).
+    Команды пишут и в stdout, и в `C:\ProgramData\krot\probe.log`.
+62. Лоток ищется по образу процесса (Toolhelp32), не по спискам процессов:
+    Get-Process, CIM и tasklist на живой машине показали только службу в сеансе
+    0, а журнал лотка писался. Имя процесса Get-Process берёт без расширения,
+    и лоток, поднятый из файла обновления (`new156.exe`) или
+    `krot-agent.exe.old`, в список не попадает.

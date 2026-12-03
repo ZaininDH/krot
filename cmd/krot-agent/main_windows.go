@@ -145,7 +145,10 @@ func platformInstall(dir string) int {
 	// переименовать занятый файл. Лоток человека тоже держит образ — он
 	// поднимется заново при старте службы
 	_ = stopService()
-	killStaleTray(dst)
+	// лоток снимается cooperation: просьба выйти, ожидание, и только потом
+	// TerminateProcess. Принудительный выход оставляет в лотке призрак —
+	// запись видна, клики не доходят
+	platformUnbindExe(dst)
 	if exe != dst {
 		if err := agent.InstallExe(exe, dst); err != nil {
 			agent.AppendInstallLog(dir, "бинарник в "+dst+": "+err.Error())
@@ -384,8 +387,12 @@ func platformWinTest(dir string) {
 // список пишется в probe.log
 func platformTrayProbe(dir string) {
 	dst := agent.ExePath(agent.DefaultExeDir())
-	agent.AppendProbeLog(dir, "проба начинается")
-	probeKrotProcs(dst, func(l string) { agent.AppendProbeLog(dir, l) })
+	line := func(l string) {
+		agent.AppendProbeLog(dir, l)
+		fmt.Println(l)
+	}
+	line("проба начинается")
+	probeKrotProcs(dst, line)
 }
 
 // platformTrayKill: снять лоток, запущенный из установленного бинарника.
@@ -394,8 +401,12 @@ func platformTrayProbe(dir string) {
 func platformTrayKill(dir string) {
 	dst := agent.ExePath(agent.DefaultExeDir())
 	pids := killStaleTrayPIDs(dst)
-	agent.AppendProbeLog(dir, "снято лотков: " + strconv.Itoa(len(pids)))
+	msg := "снято лотков: " + strconv.Itoa(len(pids))
+	agent.AppendProbeLog(dir, msg)
+	fmt.Println(msg)
 	for _, pid := range pids {
-		agent.AppendProbeLog(dir, "pid " + strconv.Itoa(int(pid)))
+		line := "pid " + strconv.Itoa(int(pid))
+		agent.AppendProbeLog(dir, line)
+		fmt.Println(line)
 	}
 }
