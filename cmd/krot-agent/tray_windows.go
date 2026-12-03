@@ -94,6 +94,9 @@ const (
 	odsSelected   = 0x0001
 	odsChecked    = 0x0008
 	odsDisabled   = 0x0004
+	wmInitMenu    = 0x0029
+	wmInitMenuPop = 0x00F1
+	wmCommand     = 0x0111
 	wmMeasureItem = 0x002C
 	wmDrawItem    = 0x002B
 	// ordinal-экспорты uxtheme.dll: публичных имён нет,Explorer и Electron их
@@ -224,8 +227,12 @@ func trayMain(dir string) int {
 	// приходят: в журнале окна есть WM_INITMENU и WM_INITMENUPOPUP, а
 	// MEASUREITEM/DRAWITEM нет, и меню рисовалось полосами без текста. Окно
 	// невидимое (WS_POPUP без WS_VISIBLE, размер 0)
-	mw, _, _ := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(cls)), 0, wsPopup, 0, 0, 0, 0,
-		0, 0, hInst, 0)
+	// владелец меню создаётся видимым и нулевого размера вне экрана: меню,
+	// которому владельец — message-only окно, кладётся сразу (проверено на
+	// живом клике дважды: меню вспыхивает и закрывается, TrackPopupMenu
+	// возвращает 0)
+	mw, _, _ := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(cls)), 0,
+		wsPopup|wsVisible, ^uintptr(0)>>1, 0, 0, 0, 0, 0, hInst, 0)
 	if mw != 0 {
 		menuWnd = mw
 		agent.AppendPreviewLog(dir, fmt.Sprintf("владелец меню: hwnd=%#x", mw))
@@ -321,12 +328,33 @@ func trayMain(dir string) int {
 // доходят, и preview.log пустой)
 var msgLogN int
 
+// menuMsgN: журнал сообщений меню. Меню вспыхивает и закрывается, и по журналу
+// видно, доходит ли до владельца WM_INITMENU/WM_INITMENUPOPUP/WM_COMMAND
+var menuMsgN int
+
 func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	if msgLogN < 20 && trayDir != "" {
 		msgLogN++
 		agent.AppendPreviewLog(trayDir, fmt.Sprintf("msg pid=%d %#x w=%#x hwnd=%#x", os.Getpid(), msg, wParam, hwnd))
 	}
 	switch msg {
+	case wmInitMenu:
+		if menuMsgN < 14 && trayDir != "" {
+			menuMsgN++
+			agent.AppendPreviewLog(trayDir, fmt.Sprintf("имену hwnd=%#x w=%#x", hwnd, wParam))
+		}
+		return 0
+	case wmInitMenuPop:
+		if menuMsgN < 14 && trayDir != "" {
+			menuMsgN++
+			agent.AppendPreviewLog(trayDir, fmt.Sprintf("попуп hwnd=%#x w=%#x", hwnd, wParam))
+		}
+		return 0
+	case wmCommand:
+		if menuMsgN < 14 && trayDir != "" {
+			menuMsgN++
+			agent.AppendPreviewLog(trayDir, fmt.Sprintf("команда hwnd=%#x w=%#x", hwnd, wParam))
+		}
 	case wmMeasureItem:
 		// строка меню рисуется нами: система спрашивает размер
 		mi := (*measureStruct)(lParamPointer(lParam))
@@ -473,7 +501,8 @@ func menuOwner() uintptr {
 func showMenu(hwnd uintptr) uintptr {
 	pt := point{}
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
-	return showMenuAt(hwnd, pt.x, pt.y)
+	// владельцем передаётся окно-владелец, а не message-only окно лотка
+	return showMenuAt(menuOwner(), pt.x, pt.y)
 }
 
 // showMenuAt: меню ставится в явные координаты. Путь через позицию курсора
@@ -481,7 +510,7 @@ func showMenu(hwnd uintptr) uintptr {
 // снимается в углу экрана, курсор не трогается
 func showMenuAt(hwnd uintptr, x, y int32) uintptr {
 	if trayDeps != nil {
-		trayDeps.Log("лоток: меню открывается")
+		trayDeps.Log("лоток: меню открывается, владелец " + fmt.Sprintf("%#x", hwnd))
 	}
 	hMenu, _, _ := procCreatePopupMenu.Call()
 	if hMenu == 0 {
