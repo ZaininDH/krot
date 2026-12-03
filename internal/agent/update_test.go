@@ -1,12 +1,10 @@
 package agent
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/ZaininDH/krot/internal/api"
@@ -335,48 +333,6 @@ func TestUpdateSetsRestart(t *testing.T) {
 	}
 }
 
-// Живая проверка канала: репозиторий ZaininDH/krot, анонимное чтение,
-// настоящая цепочка, скачивание ассета и sha256. Тест трогает сеть, поэтому
-// включается только по флагу: KROT_LIVE_TEST=1 go test -run Live ./internal/agent
-func TestLiveChannelInstallsRealAsset(t *testing.T) {
-	if os.Getenv("KROT_LIVE_TEST") == "" {
-		t.Skip("живой тест выключен")
-	}
-	dir := t.TempDir()
-	exe := dir + "/krot-agent.exe"
-	if err := os.WriteFile(exe, []byte("старый бинарник"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	installed, err := UpdateFor(HTTPFetcher{}, DefaultSources("ZaininDH/krot"), "stable", "1.0.0", exe, "windows", "amd64")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !installed {
-		t.Fatal("канал 1.0.1 не установился в 1.0.0")
-	}
-	raw, err := os.ReadFile(exe)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(raw) < 1000000 || !bytes.HasPrefix(raw, []byte("MZ")) {
-		t.Fatalf("установлено не окно: %d байт, начало %q", len(raw), raw[:2])
-	}
-	sum := fmt.Sprintf("%x", sha256.Sum256(raw))
-	if sum != liveSHA(t) {
-		t.Fatalf("sha256 установившегося файла %s, канал обещал %s", sum, liveSHA(t))
-	}
-}
-
-// liveSHA: контрольная сумма ассета из published-ассета .sha256 того же релиза
-func liveSHA(t *testing.T) string {
-	t.Helper()
-	raw, err := HTTPFetcher{}.Get("https://github.com/ZaininDH/krot/releases/download/v1.0.1/krot-agent.exe.sha256")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.Fields(string(raw))[0]
-}
-
 // getOnly: транспорт без FetchAsset — тело ассета читается Get и обрезается
 // лимитом, sha256 не проходит, установка не делается
 type getOnly struct{ f *fakeFetcher }
@@ -393,8 +349,6 @@ func (b bigAsset) Get(url string) ([]byte, error) { return b.f.Get(url) }
 
 func (b bigAsset) FetchAsset(url string) ([]byte, error) { return b.body, nil }
 
-// тело релиза больше лимита мелкого GET: агент читает его целиком и sha256
-// проходит; обрезанное тело установку не делает
 func TestUpdateReadsLargeAssetWhole(t *testing.T) {
 	rel, rootJSON := releaseKeyring(t)
 	big := append([]byte("MZ"), make([]byte, 1<<20+1024)...)

@@ -5,91 +5,265 @@ package main
 // Значок в лотке: код машины, результат последнего репорта, «отправить
 // сейчас» и «открыть панель». Лоток — часть пользовательского сеанса: служба
 // сидит в сеансе служб и значок показать не может.
+//
+// Реализация — прямые вызовы user32/shell32/gdi32: окно только для сообщений,
+// значок через Shell_NotifyIcon. Никаких зависимостей с манифестом Common
+// Controls: приложение собирается CGO_ENABLED=0 без .manifest, и лоток не
+// падает в сеансе служб.
 
 import (
 	"fmt"
 	"image"
 	"image/color"
 	"os/exec"
+	"runtime"
+	"sync"
+	"syscall"
 	"time"
+	"unsafe"
 
 	"github.com/ZaininDH/krot/internal/agent"
-	"github.com/lxn/walk"
+	"golang.org/x/sys/windows"
+)
+
+var (
+	user32   = windows.NewLazySystemDLL("user32.dll")
+	shell32  = windows.NewLazySystemDLL("shell32.dll")
+	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
+	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+
+	procGetModuleHandleW    = kernel32.NewProc("GetModuleHandleW")
+	procRegisterClassExW    = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW     = user32.NewProc("CreateWindowExW")
+	procDefWindowProcW      = user32.NewProc("DefWindowProcW")
+	procGetMessageW         = user32.NewProc("GetMessageW")
+	procTranslateMessage    = user32.NewProc("TranslateMessage")
+	procDispatchMessageW    = user32.NewProc("DispatchMessageW")
+	procPostQuitMessage     = user32.NewProc("PostQuitMessage")
+	procGetCursorPos        = user32.NewProc("GetCursorPos")
+	procCreatePopupMenu     = user32.NewProc("CreatePopupMenu")
+	procAppendMenuW         = user32.NewProc("AppendMenuW")
+	procTrackPopupMenu      = user32.NewProc("TrackPopupMenu")
+	procDestroyMenu         = user32.NewProc("DestroyMenu")
+	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
+	procShellNotifyIconW    = shell32.NewProc("Shell_NotifyIconW")
+	procCreateDIBSection    = gdi32.NewProc("CreateDIBSection")
+	procCreateBitmap        = gdi32.NewProc("CreateBitmap")
+	procCreateIconIndirect  = gdi32.NewProc("CreateIconIndirect")
+	procDestroyIcon         = gdi32.NewProc("DestroyIcon")
+)
+
+// коды сообщений и флаги Shell_NotifyIcon (shellapi.h)
+const (
+	wmDestroy       = 0x0002
+	wmUserTray      = 0x0400
+	wmLButtonUp     = 0x0202
+	wmRButtonUp     = 0x0204
+	wmLButtonDblClk = 0x0203
+
+	nimAdd      = 0
+	nimModify   = 1
+	nimDelete   = 2
+	nimSetVer   = 4
+	nifMessage  = 0x1
+	nifIcon     = 0x2
+	nifTip      = 0x4
+	nifShowTip  = 0x40
+	version4    = 4
+	tpmRetup    = 0x100
+	tpmRight    = 0x8
+	hwndMessage = uintptr(0xFFFFFFFFFFFFFFFA)
+	iconSize    = 16
+	menuSend    = 1
+	menuPanel   = 2
+	menuExit    = 3
+)
+
+type notifyIconData struct {
+	cbSize           uint32
+	hWnd             uintptr
+	uID              uint32
+	uFlags           uint32
+	uCallbackMessage uint32
+	hIcon            uintptr
+	szTip            [128]uint16
+	dwState          uint32
+	dwStateMask      uint32
+	szInfo           [256]uint16
+	uVersion         uint32
+	szInfoTitle      [64]uint16
+	dwInfoFlags      uint32
+	guid             [16]byte
+}
+
+// лоток один на процесс: окно, значок и данные значка общие
+var (
+	trayWnd   uintptr
+	trayNID   notifyIconData
+	trayIconH uintptr
+	trayMu    sync.Mutex
+	trayDeps  *agent.Deps
 )
 
 func trayMain(dir string) int {
-	mw, err := walk.NewMainWindow()
+	// окно сообщений живёт на одном потоке: лоток требует потока с очередью
+	// сообщений, и Go не должен переносить этот поток между нитями ОС
+	runtime.LockOSThread()
+	d, err := deps(dir)
 	if err != nil {
 		fmt.Println("лоток:", err)
 		return 1
 	}
-	ni, err := walk.NewNotifyIcon(mw)
-	if err != nil {
-		fmt.Println("лоток:", err)
-		return 1
-	}
-	defer ni.Dispose()
+	trayDeps = d
 
-	ic, err := walk.NewIconFromImage(trayIcon())
-	if err != nil {
-		fmt.Println("значок:", err)
+	hIcon := trayIconHandle()
+	if hIcon == 0 {
+		fmt.Println("лоток: значок не создан")
 		return 1
 	}
-	if err := ni.SetIcon(ic); err != nil {
-		fmt.Println("значок:", err)
-		return 1
-	}
+	trayIconH = hIcon
 
-	refresh := func() {
-		st, _ := agent.LoadStatus(agent.StatusPath(dir))
-		_ = ni.SetToolTip(tooltip(st))
+	hInst, _, _ := procGetModuleHandleW.Call(0)
+	cls := windows.StringToUTF16Ptr("krot-agent-tray")
+	wc := wndClassEx{
+		size:      uint32(unsafe.Sizeof(wndClassEx{})),
+		wndProc:   syscall.NewCallback(trayWndProc),
+		hInstance: hInst,
+		class:     cls,
 	}
-	refresh()
+	if r, _, _ := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
+		fmt.Println("лоток: класс окна не зарегистрирован")
+		return 1
+	}
+	hwnd, _, _ := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(cls)), 0, 0, 0, 0, 0,
+		hwndMessage, 0, 0, 0)
+	if hwnd == 0 {
+		fmt.Println("лоток: окно не создано")
+		return 1
+	}
+	trayWnd = hwnd
 
-	send := walk.NewAction()
-	_ = send.SetText("&Отправить сейчас")
-	send.Triggered().Attach(func() {
-		go func() {
-			if d, err := deps(dir); err == nil {
-				_ = agent.RunOnce(d)
-			}
-			refresh()
-		}()
-	})
-	if err := ni.ContextMenu().Actions().Add(send); err != nil {
-		fmt.Println("меню:", err)
+	trayNID = notifyIconData{}
+	trayNID.cbSize = uint32(unsafe.Sizeof(trayNID))
+	trayNID.hWnd = hwnd
+	trayNID.uID = 1
+	trayNID.uFlags = nifMessage | nifIcon | nifTip
+	trayNID.uCallbackMessage = wmUserTray
+	trayNID.hIcon = hIcon
+	setTip(&trayNID, tooltip(loadStatus(dir)))
+	if ok, _, _ := procShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&trayNID))); ok == 0 {
+		fmt.Println("лоток: значок не добавлен")
 		return 1
 	}
-	panel := walk.NewAction()
-	_ = panel.SetText("&Открыть панель")
-	panel.Triggered().Attach(func() { openPanel(dir) })
-	if err := ni.ContextMenu().Actions().Add(panel); err != nil {
-		fmt.Println("меню:", err)
-		return 1
-	}
-	exit := walk.NewAction()
-	_ = exit.SetText("&Выход")
-	exit.Triggered().Attach(func() { walk.App().Exit(0) })
-	if err := ni.ContextMenu().Actions().Add(exit); err != nil {
-		fmt.Println("меню:", err)
-		return 1
-	}
-	if err := ni.SetVisible(true); err != nil {
-		fmt.Println("лоток:", err)
-		return 1
-	}
+	// версия 4: текст показывается по наведению, а не по клику
+	trayNID.uFlags = 0
+	trayNID.uVersion = version4
+	procShellNotifyIconW.Call(nimSetVer, uintptr(unsafe.Pointer(&trayNID)))
 
-	// статус читается с диска: служба пишет status.json, лоток показывает
-	// его. Обновление каждые 5 с — Shell_NotifyIcon не трогает цикл окна.
+	// статус читается с диска: служба пишет status.json, лоток показывает его.
+	// Shell_NotifyIcon из отдельной нити оконный цикл не трогает
 	go func() {
 		for {
 			time.Sleep(5 * time.Second)
-			refresh()
+			trayMu.Lock()
+			nid := trayNID
+			trayMu.Unlock()
+			nid.uFlags = nifTip | nifShowTip
+			setTip(&nid, tooltip(loadStatus(dir)))
+			procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
 		}
 	}()
 
-	mw.Run()
+	for {
+		var m msg
+		ret, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if ret == 0 || ret == ^uintptr(0) {
+			break
+		}
+		procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
+		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
+	}
+
+	trayMu.Lock()
+	nid := trayNID
+	trayMu.Unlock()
+	procShellNotifyIconW.Call(nimDelete, uintptr(unsafe.Pointer(&nid)))
+	procDestroyIcon.Call(trayIconH)
 	return 0
+}
+
+// trayWndProc: разбор сообщений. События мыши приходят в wmUserTray,
+// параметр — код события
+func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
+	switch msg {
+	case wmUserTray:
+		switch lParam {
+		case wmRButtonUp, wmLButtonUp:
+			switch showMenu(hwnd) {
+			case menuSend:
+				if trayDeps != nil {
+					_ = agent.RunOnce(trayDeps)
+				}
+			case menuPanel:
+				openPanel(agent.DefaultDir())
+			case menuExit:
+				procPostQuitMessage.Call(0)
+			}
+		case wmLButtonDblClk:
+			if trayDeps != nil {
+				_ = agent.RunOnce(trayDeps)
+			}
+		}
+		return 0
+	case wmDestroy:
+		procPostQuitMessage.Call(0)
+		return 0
+	}
+	ret, _, _ := procDefWindowProcW.Call(hwnd, msg, wParam, lParam)
+	return ret
+}
+
+// showMenu: меню лотка. Возвращает выбранную строку: tpmRetup заставляет
+// TrackPopupMenu ответить номером строки
+func showMenu(hwnd uintptr) uintptr {
+	pt := point{}
+	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	hMenu, _, _ := procCreatePopupMenu.Call()
+	if hMenu == 0 {
+		return 0
+	}
+	addMenu(hMenu, menuSend, "&Отправить сейчас")
+	addMenu(hMenu, menuPanel, "&Открыть панель")
+	procAppendMenuW.Call(hMenu, 0x800, 0, 0) // разделитель
+	addMenu(hMenu, menuExit, "&Выход")
+	procSetForegroundWindow.Call(hwnd)
+	item, _, _ := procTrackPopupMenu.Call(hMenu, tpmRight|tpmRetup, uintptr(pt.x), uintptr(pt.y), 0, hwnd, 0)
+	procDestroyMenu.Call(hMenu)
+	return item
+}
+
+func addMenu(hMenu, id uintptr, text string) {
+	procAppendMenuW.Call(hMenu, 0, id, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(text))))
+}
+
+func loadStatus(dir string) *agent.Status {
+	st, err := agent.LoadStatus(agent.StatusPath(dir))
+	if err != nil {
+		return &agent.Status{}
+	}
+	return st
+}
+
+// setTip: текст подсказки в буфер значка. Буфер fixed, длина ограничена
+// Windows — длинный текст обрезается, а не выходит за границы
+func setTip(nid *notifyIconData, text string) {
+	for i := 0; i < len(nid.szTip); i++ {
+		nid.szTip[i] = 0
+	}
+	r := []rune(text)
+	for i := 0; i < len(r) && i < len(nid.szTip)-1; i++ {
+		nid.szTip[i] = uint16(r[i])
+	}
 }
 
 // tooltip: код машины и чем кончился последний репорт. Подсказка ограничена
@@ -117,14 +291,51 @@ func tooltip(st *agent.Status) string {
 	return "krot " + st.Code
 }
 
-// trayIcon: значок рисуется в коде, отдельного .ico в бинарнике нет.
-// Тёмное основание и янтарное кольцо — тот же сигнал, что в панели.
+// trayIconHandle: значок из рисуемой картинки. Цветной слой — 32-битный DIB,
+// маска — 1-битный bitmap
+func trayIconHandle() uintptr {
+	img := trayIcon()
+	w, h := uint32(iconSize), uint32(iconSize)
+	pix := make([]byte, w*h*4)
+	for y := 0; y < int(h); y++ {
+		for x := 0; x < int(w); x++ {
+			r, g, b, _ := img.At(x, y).RGBA()
+			o := (y*int(w) + x) * 4
+			pix[o] = byte(b >> 8)
+			pix[o+1] = byte(g >> 8)
+			pix[o+2] = byte(r >> 8)
+			pix[o+3] = 255
+		}
+	}
+	// biHeight отрицательный: строки сверху вниз, порядок совпадает с pix
+	bi := bitmapInfo{header: bitmapInfoHeader{
+		size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), width: w,
+		height: uint32(-h), planes: 1, bits: 32,
+	}}
+	dib, _, _ := procCreateDIBSection.Call(0, uintptr(unsafe.Pointer(&bi)),
+		uintptr(unsafe.Pointer(&pix)), 0, 0, 0)
+	if dib == 0 {
+		return 0
+	}
+	// маска: пиксели непрозрачные, маска пустая
+	maskBits := make([]byte, ((w+7)/8)*h)
+	mask, _, _ := procCreateBitmap.Call(uintptr(w), uintptr(h), 1, 1,
+		uintptr(unsafe.Pointer(&maskBits[0])))
+	if mask == 0 {
+		return 0
+	}
+	ii := iconInfo{fIcon: 1, xWidth: w, yHeight: h, hBMMask: mask, hBMColor: dib}
+	icon, _, _ := procCreateIconIndirect.Call(uintptr(unsafe.Pointer(&ii)))
+	return icon
+}
+
+// trayIcon: тёмное основание и янтарное кольцо — тот же сигнал, что в панели
 func trayIcon() image.Image {
-	img := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	img := image.NewRGBA(image.Rect(0, 0, iconSize, iconSize))
 	base := color.RGBA{11, 13, 11, 255}
 	amber := color.RGBA{255, 176, 0, 255}
-	for y := 0; y < 16; y++ {
-		for x := 0; x < 16; x++ {
+	for y := 0; y < iconSize; y++ {
+		for x := 0; x < iconSize; x++ {
 			img.Set(x, y, base)
 		}
 	}
@@ -148,4 +359,58 @@ func openPanel(dir string) {
 		return
 	}
 	_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", cfg.Panel).Start()
+}
+
+type wndClassEx struct {
+	size      uint32
+	style     uint32
+	wndProc   uintptr
+	cbCls     int32
+	cbWnd     int32
+	hInstance uintptr
+	hIcon     uintptr
+	hCursor   uintptr
+	hBack     uintptr
+	menu      *uint16
+	class     *uint16
+	hIconSm   uintptr
+}
+
+// msg: MSG из windef.h. Разметка Go совпадает с разметкой Windows на amd64
+type msg struct {
+	hwnd     uintptr
+	message  uint32
+	wParam   uintptr
+	lParam   uintptr
+	time     uint32
+	x, y     int32
+	reserved int32
+}
+
+type point struct{ x, y int32 }
+
+type bitmapInfoHeader struct {
+	size     uint32
+	width    uint32
+	height   uint32
+	planes   uint16
+	bits     uint16
+	compress uint32
+	imgSize  uint32
+	xppm     uint32
+	yppm     uint32
+	cUsed    uint32
+	cImp     uint32
+}
+
+type bitmapInfo struct{ header bitmapInfoHeader }
+
+// iconInfo: ICONINFO из winuser.h
+type iconInfo struct {
+	fIcon    uint32
+	xWidth   uint32
+	yHeight  uint32
+	hBMMask  uintptr
+	hBMColor uintptr
+	hPud     uintptr
 }
