@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -300,5 +301,37 @@ func TestRunOnceStateFromReport(t *testing.T) {
 	}
 	if sv.State != "pending" {
 		t.Fatalf("agent.json изменён циклом: %+v", sv)
+	}
+}
+
+// запрос лотка «обновить агент» поднимает прогон раньше интервала: интервал
+// репорта 2 ч, и флаг не должен ждать его конца
+func TestRunLoopActsOnTrayRequest(t *testing.T) {
+	tr := &fakeTransport{AcceptAll: true, replies: []*Response{
+		reply(200, `{"device_code":"KR-ABCD","credential":"krt1_0000dead","state":"approved"}`),
+	}}
+	d := testDeps(t, tr)
+	d.UpdateDir = filepath.Dir(d.StatePath)
+	if err := RequestUpdate(d.UpdateDir); err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	ticks := 0
+	d.Tick = func(dur time.Duration) <-chan time.Time {
+		ch := make(chan time.Time, 1)
+		ch <- time.Now()
+		ticks++
+		if ticks == 2 {
+			close(stop) // после того, как флаг съеден, цикл должен выйти
+		}
+		return ch
+	}
+	d.Poll = func() time.Duration { return time.Second }
+	RunLoop(d, stop)
+	if len(tr.calls) < 2 {
+		t.Fatalf("репортов: %d, нужен прогон по запросу лотка", len(tr.calls))
+	}
+	if TakeUpdate(d.UpdateDir) {
+		t.Fatal("флаг запроса не снят циклом")
 	}
 }

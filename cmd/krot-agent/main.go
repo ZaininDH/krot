@@ -125,6 +125,7 @@ func deps(dir string) (*agent.Deps, error) {
 		Fetch:        agent.HTTPFetcher{},
 		ExePath:      agent.ExePath(agent.DefaultExeDir()),
 		RunUpdate:    true,
+		UpdateDir:    dir,
 		UnbindExe:    platformUnbindExe,
 		Log:          fileLogger(agent.LogPath(dir)),
 	}, nil
@@ -152,9 +153,9 @@ func depsLite(dir string) (*agent.Deps, error) {
 		Hostname:   osHostname(),
 		Now:        time.Now,
 		Config:     cfg,
-		// лоток пишет в свой поток вывода: пользовательский процесс не имеет
-		// права дописывать агентский журнал службы
-		Log: func(msg string) { fmt.Println(msg) },
+		// лоток пишет в свой файл: бинарник собран без консоли, и stdout
+		// пользовательского процесса уходит в никуда
+		Log: func(msg string) { agent.AppendTrayLog(dir, msg) },
 	}, nil
 }
 

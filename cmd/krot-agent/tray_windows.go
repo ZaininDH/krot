@@ -76,6 +76,11 @@ const (
 	menuSend    = 1
 	menuPanel   = 2
 	menuExit    = 3
+	menuUpdate  = 4
+	menuInfo    = 5 // строка-сводка: её нельзя выбрать
+	mfGrayed    = 0x1
+	mfDisabled  = 0x2
+	mfSeparator = 0x800
 )
 
 type notifyIconData struct {
@@ -126,7 +131,8 @@ func trayMain(dir string) int {
 	runtime.LockOSThread()
 	d, err := depsLite(dir)
 	if err != nil {
-		fmt.Println("лоток:", err)
+		// бинарник собран без консоли: fmt.Println ушёл бы в никуда
+		agent.AppendTrayLog(dir, "лоток: "+err.Error())
 		return 1
 	}
 	trayDeps = d
@@ -170,9 +176,9 @@ func trayMain(dir string) int {
 	trayNID.uFlags = nifMessage | nifIcon | nifTip
 	trayNID.uCallbackMessage = wmUserTray
 	trayNID.hIcon = hIcon
-	setTip(&trayNID, tooltip(loadStatus(dir)))
+	setTip(&trayNID, agent.TrayTooltip(loadStatus(dir)))
 	ok, _, _ := procShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&trayNID)))
-	fmt.Println("лоток: NIM_ADD =", ok)
+	d.Log("лоток: NIM_ADD = " + fmt.Sprint(ok))
 	if ok == 0 {
 		d.Log("лоток: значок не добавлен")
 		return 1
@@ -200,7 +206,7 @@ func trayMain(dir string) int {
 			nid := trayNID
 			trayMu.Unlock()
 			nid.uFlags = nifTip | nifShowTip
-			setTip(&nid, tooltip(loadStatus(dir)))
+			setTip(&nid, agent.TrayTooltip(loadStatus(dir)))
 			procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
 		}
 	}()
@@ -242,6 +248,14 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 				}
 			case menuPanel:
 				openPanel(agent.DefaultDir())
+			case menuUpdate:
+				// лоток не ставит бинарник: запись в Program Files требует
+				// административного токента. Лоток просит службу проверить канал
+				if err := agent.RequestUpdate(trayDir); err != nil {
+					trayDeps.Log("лоток: запрос не записан: " + err.Error())
+				} else {
+					trayDeps.Log("лоток: проверка канала запрошена")
+				}
 			case menuExit:
 				procPostQuitMessage.Call(0)
 			}
@@ -260,8 +274,10 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	return ret
 }
 
-// showMenu: меню лотка. Возвращает выбранную строку: tpmRetup заставляет
-// TrackPopupMenu ответить номером строки
+// showMenu: меню лотка. Верхняя строка — сводка (код, версия, состояние), она
+// отключена: выбрать её нельзя, и она видна без наведения. Ниже — действия.
+// Возвращает выбранную строку: tpmRetup заставляет TrackPopupMenu ответить
+// номером строки.
 func showMenu(hwnd uintptr) uintptr {
 	if trayDeps != nil {
 		trayDeps.Log("лоток: меню открывается")
@@ -272,9 +288,12 @@ func showMenu(hwnd uintptr) uintptr {
 	if hMenu == 0 {
 		return 0
 	}
+	addMenuItem(hMenu, menuInfo, mfGrayed|mfDisabled, agent.TrayMenuLine(loadStatus(trayDir)))
+	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
+	addMenu(hMenu, menuUpdate, "&Обновить агент")
 	addMenu(hMenu, menuSend, "&Отправить сейчас")
 	addMenu(hMenu, menuPanel, "&Открыть панель")
-	procAppendMenuW.Call(hMenu, 0x800, 0, 0) // разделитель
+	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
 	addMenu(hMenu, menuExit, "&Выход")
 	// лоток из окна только для сообщений: без foreground меню появляется и
 	// закрывается само, кликабельности нет
@@ -288,7 +307,13 @@ func showMenu(hwnd uintptr) uintptr {
 }
 
 func addMenu(hMenu, id uintptr, text string) {
-	procAppendMenuW.Call(hMenu, 0, id, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(text))))
+	addMenuItem(hMenu, id, 0, text)
+}
+
+// addMenuItem: строка меню с флагами. Сводка вверху отключена (MF_GRAYED,
+// MF_DISABLED) — её нельзя выбрать, и выбор никогда не вернёт её id.
+func addMenuItem(hMenu, id, flags uintptr, text string) {
+	procAppendMenuW.Call(hMenu, flags, id, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(text))))
 }
 
 func loadStatus(dir string) *agent.Status {
@@ -309,31 +334,6 @@ func setTip(nid *notifyIconData, text string) {
 	for i := 0; i < len(r) && i < len(nid.szTip)-1; i++ {
 		nid.szTip[i] = uint16(r[i])
 	}
-}
-
-// tooltip: код машины и чем кончился последний репорт. Подсказка ограничена
-// Windows, поэтому текст короткий.
-func tooltip(st *agent.Status) string {
-	if st.Code == "" {
-		return "krot: регистрация на сервере…"
-	}
-	switch st.Result {
-	case agent.ResultOK:
-		return fmt.Sprintf("krot %s — репорт принят %s", st.Code, st.LastReport)
-	case agent.ResultPending:
-		return fmt.Sprintf("krot %s — ожидает одобрения", st.Code)
-	case agent.ResultBlocked:
-		return fmt.Sprintf("krot %s — машина заблокирована", st.Code)
-	case agent.ResultRevoked:
-		return fmt.Sprintf("krot %s — credential отозван", st.Code)
-	case agent.ResultLimited:
-		return fmt.Sprintf("krot %s — лимит запросов", st.Code)
-	case agent.ResultUnknown:
-		return fmt.Sprintf("krot %s — сервер не знает машину", st.Code)
-	case agent.ResultError:
-		return fmt.Sprintf("krot %s — %s", st.Code, st.Reason)
-	}
-	return "krot " + st.Code
 }
 
 // trayIconHandle: значок из рисуемой картинки (internal/agent). Цветной слой —

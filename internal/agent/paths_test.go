@@ -67,3 +67,23 @@ func TestAppendInstallLog(t *testing.T) {
 		t.Fatalf("нет метки времени: %q", lines[0])
 	}
 }
+
+// флаг запроса однократный: прогон съедает его, повторный TakeUpdate — ложь
+func TestUpdateFlagIsOneShot(t *testing.T) {
+	dir := t.TempDir()
+	if TakeUpdate(dir) {
+		t.Fatal("флага нет, запрос снят")
+	}
+	if err := RequestUpdate(dir); err != nil {
+		t.Fatal(err)
+	}
+	if !TakeUpdate(dir) {
+		t.Fatal("запрос не снят")
+	}
+	if TakeUpdate(dir) {
+		t.Fatal("флаг пережил снятие")
+	}
+	if _, err := os.Stat(UpdatePath(dir)); !os.IsNotExist(err) {
+		t.Fatal("флаг остался на диске")
+	}
+}

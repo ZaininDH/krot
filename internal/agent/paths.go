@@ -61,11 +61,18 @@ func InstallLogPath(dir string) string { return filepath.Join(dir, "install.log"
 
 // AppendInstallLog: шаг установки в журнал. Каталог создаётся заранее: первая
 // запись может быть и про отказ.
-func AppendInstallLog(dir, msg string) {
-	if EnsureDir(dir) != nil {
+func AppendInstallLog(dir, msg string) { appendLog(InstallLogPath(dir), msg) }
+
+// AppendTrayLog: шаг лотка в журнал. Лоток поднимается без консоли (бинарник
+// собран windowsgui), и stdout в никуда: причина молчания значка видна только
+// из файла.
+func AppendTrayLog(dir, msg string) { appendLog(TrayLogPath(dir), msg) }
+
+func appendLog(path, msg string) {
+	if EnsureDir(filepath.Dir(path)) != nil {
 		return
 	}
-	f, err := os.OpenFile(InstallLogPath(dir), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
 		return
 	}
@@ -90,6 +97,24 @@ func ClearTrayExit(dir string) error {
 func TrayExitRequested(dir string) bool {
 	_, err := os.Stat(TrayExitPath(dir))
 	return err == nil
+}
+
+// UpdatePath: флаг «проверь канал сейчас». Лоток не может установить бинарник:
+// запись в Program Files требует административного токента, а лоток живёт под
+// обычным пользователем. Лоток ставит флаг, службу поднимает флаг на проверку.
+func UpdatePath(dir string) string { return filepath.Join(dir, "update.flag") }
+
+// RequestUpdate: лоток просит службу проверить канал.
+func RequestUpdate(dir string) error { return atomicWrite(UpdatePath(dir), []byte("update\n")) }
+
+// TakeUpdate: флаг снимается, ответ — был ли запрос. Флаг однократный: одна
+// проверка канала на один запрос, повторный запрос — повторная проверка.
+func TakeUpdate(dir string) bool {
+	if _, err := os.Stat(UpdatePath(dir)); err != nil {
+		return false
+	}
+	_ = os.Remove(UpdatePath(dir))
+	return true
 }
 
 // CleanOldExe: снятие прошлой версии после самообновления. Служба работает из

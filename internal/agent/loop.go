@@ -63,6 +63,11 @@ type Deps struct {
 	Fetch     Fetcher
 	ExePath   string
 	RunUpdate bool
+	// UpdateDir: каталог данных, где лоток оставляет флаг «проверь канал».
+	// Пустой — флаг не смотрим.
+	UpdateDir string
+	// Poll: как часто цикл смотрит флаг лотка. Тесты подставляют короткий тик.
+	Poll func() time.Duration
 	Log       func(string)
 	// UnbindExe: снять процессы, которые держат бинарник (лоток прежней
 	// версии). Windows не даёт переименовать занятый файл; на других
@@ -239,12 +244,21 @@ func (d *Deps) writeStatus(result, reason string, queue ...[]QueueItem) {
 // прекращает отправку (spec §9).
 func IsStop(res *Response) bool { return res != nil && res.Code == "credential_expired" }
 
+// DefaultPoll: как часто служба смотрит флаг лотка. Интервал репорта большой
+// (2 ч), и запрос «обновить агент» из лотка не должен ждать его конца.
+const DefaultPoll = 15 * time.Second
+
 // RunLoop: репорт при старте, затем интервал. stop-канал проверяется раньше
-// тика, чтобы остановка не ждала окончания интервала.
+// тика, чтобы остановка не ждала окончания интервала. Флаг лотка (UpdateDir)
+// поднимает прогон раньше интервала.
 func RunLoop(d *Deps, stop <-chan struct{}) {
 	tick := d.Tick
 	if tick == nil {
 		tick = time.After
+	}
+	poll := d.Poll
+	if poll == nil {
+		poll = func() time.Duration { return DefaultPoll }
 	}
 	for {
 		if err := RunOnce(d); err != nil {
@@ -261,10 +275,22 @@ func RunLoop(d *Deps, stop <-chan struct{}) {
 			return
 		default:
 		}
-		select {
-		case <-tick(Interval(d.Config)):
-		case <-stop:
-			return
+		// ожидание: интервал репорта, остановка, или запрос лотка
+		next := Interval(d.Config)
+		start := d.Now()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-tick(poll()):
+			}
+			if d.UpdateDir != "" && TakeUpdate(d.UpdateDir) {
+				d.log("лоток просил проверить канал")
+				break
+			}
+			if d.Now().Sub(start) >= next {
+				break
+			}
 		}
 	}
 }

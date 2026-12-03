@@ -209,4 +209,8 @@ grep -q 'status.json' "$ps"
 grep -q 'sha256' "$ps"
 grep -q 'SilentlyContinue' "$ps"     # службы может ещё не быть
 
+step "сборка агента"
+# агент поднимается из HKLM Run: консольный бинарник висит чёрным окном
+grep -q 'windowsgui' scripts/build-agent.sh
+
 echo "E2E: пройдено"
