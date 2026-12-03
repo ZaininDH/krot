@@ -1,6 +1,6 @@
 package agent
 
-// Текст лотка (spec §5): подсказка и строка меню собираются из status.json,
+// Текст лотка (spec §5): подсказка и строки меню собираются из status.json,
 // который пишет служба. Функции перенесены сюда, потому что лоток — Windows-only
 // код без тестов, а текст читается на любой платформе.
 
@@ -19,18 +19,15 @@ func stateWord(state string) string {
 	return ""
 }
 
-// TrayTooltip: подсказка при наведении. Текст ограничен Windows (127 символов),
-// поэтому код, версия и чем кончился последний репорт.
+// TrayTooltip: подсказка при наведении. Текст ограничен Windows (127 символов):
+// код, версия агента, состояние. Время последнего репорта не показываем —
+// оператору оно в лотке не нужно.
 func TrayTooltip(st *Status) string {
 	if st.Code == "" {
 		return "krot: регистрация на сервере…"
 	}
 	head := "krot " + st.Code + " · агент " + st.Version
 	switch st.Result {
-	case ResultOK:
-		return head + " · репорт принят " + st.LastReport
-	case ResultPending:
-		return head + " · ожидает одобрения"
 	case ResultBlocked:
 		return head + " · машина заблокирована"
 	case ResultRevoked:
@@ -45,28 +42,25 @@ func TrayTooltip(st *Status) string {
 		}
 		return head
 	}
+	if w := stateWord(st.State); w != "" {
+		return head + " · " + w
+	}
 	return head
 }
 
-// TrayMenuLine: верхняя строка меню — машиночитаемая сводка: код, версия,
-// состояние. Строка отключена (её нельзя выбрать), выбор делается ниже.
-func TrayMenuLine(st *Status) string {
+// TrayMenuLines: сводка машины в меню лотка — код, версия агента, состояние.
+// Каждую строку кладём отдельным отключённым пунктом: пункт меню не переносится,
+// и перенос строки внутри пункта Windows не рисует. Рапорт не показываем.
+func TrayMenuLines(st *Status) []string {
 	if st.Code == "" {
-		return "регистрация на сервере…"
+		return []string{"регистрация на сервере…"}
 	}
-	line := st.Code + " · агент " + st.Version
+	lines := []string{"машина " + st.Code}
+	if st.Version != "" {
+		lines = append(lines, "агент " + st.Version)
+	}
 	if w := stateWord(st.State); w != "" {
-		line += " · " + w
+		lines = append(lines, w)
 	}
-	switch st.Result {
-	case ResultError:
-		if st.Reason != "" {
-			line += " · " + st.Reason
-		}
-	case ResultOK:
-		if st.LastReport != "" {
-			line += " · репорт " + st.LastReport
-		}
-	}
-	return line
+	return lines
 }

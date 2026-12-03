@@ -289,7 +289,11 @@ func showMenu(hwnd uintptr) uintptr {
 	if hMenu == 0 {
 		return 0
 	}
-	addMenuItem(hMenu, menuInfo, mfGrayed|mfDisabled, agent.TrayMenuLine(loadStatus(trayDir)))
+	// сводка построчно: пункт меню не переносится, каждая строка — отдельный
+	// отключённый пункт (выбрать её нельзя)
+	for _, line := range agent.TrayMenuLines(loadStatus(trayDir)) {
+		addMenuItem(hMenu, menuInfo, mfGrayed|mfDisabled, line)
+	}
 	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
 	addMenu(hMenu, menuUpdate, "&Обновить агент")
 	addMenu(hMenu, menuSend, "&Отправить сейчас")
