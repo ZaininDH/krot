@@ -579,3 +579,36 @@ func loginWithProto(t *testing.T, srv *Server, login, password, proto string) *h
 	srv.Routes().ServeHTTP(w, r)
 	return w
 }
+
+// Select-значение вне списка — field_validation (422), а не invalid_json:
+// агент и панель разбирают code, список опций приходит в сообщении.
+func TestSelectValueValidationCode(t *testing.T) {
+	srv, st := newTestServer(t)
+	addUser(t, st, "boss", "secret-word-3", "operator")
+	session, csrf := loginAs(t, srv, "boss", "secret-word-3")
+	_, err := st.NewDevice(store.Device{AgentUUID: "u1", Source: "agent", Code: "KR-ABCD"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := postAs(t, srv, "/api/v1/fields",
+		`{"name":"состояние","type":"select","options":"в работе\nв складе","position":1,"visible":true}`,
+		session, csrf)
+	if w.Code != 200 {
+		t.Fatalf("select field def: %d %s", w.Code, w.Body.String())
+	}
+	w = postAs(t, srv, "/api/v1/devices/KR-ABCD/fields", `{"field_id":1,"value":"в ремонте"}`, session, csrf)
+	if w.Code != 422 {
+		t.Fatalf("code вне списка: %d %s", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, `"code":"field_validation"`) {
+		t.Fatalf("code: %s", body)
+	}
+	if !strings.Contains(body, "в работе") {
+		t.Fatalf("список опций не в сообщении: %s", body)
+	}
+	w = postAs(t, srv, "/api/v1/devices/KR-ABCD/fields", `{"field_id":1,"value":"в работе"}`, session, csrf)
+	if w.Code != 200 {
+		t.Fatalf("значение из списка: %d %s", w.Code, w.Body.String())
+	}
+}

@@ -2,11 +2,13 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 
 	"github.com/ZaininDH/krot/internal/model"
+	"github.com/ZaininDH/krot/internal/store"
 )
 
 // APIError — один из одиннадцати кодов spec §9. code стабилизирован (ASCII),
@@ -41,11 +43,20 @@ var Codes = []APIError{ErrInvalidJSON, ErrUnknownDevice, ErrDevicePending, ErrDe
 // запись ответа приводит к нему.
 func (e APIError) Error() string { return e.Code }
 
-// toAPI приводит произвольную ошибку к коду. Внутренние ошибки store
-// отображаются в invalid_json с текстом причины (spec §9).
+// toAPI приводит произвольную ошибку к коду. Ошибки валидации и справочников
+// идут своими кодами (spec §9): значение не проходит тип поля — 422, строки
+// нет — 404. Прочие внутренние ошибки остаются invalid_json с текстом причины.
 func toAPI(err error) APIError {
 	if e, ok := err.(APIError); ok {
 		return e
+	}
+	switch {
+	case errors.Is(err, model.ErrFieldValidation),
+		errors.Is(err, store.ErrDuplicate),
+		errors.Is(err, store.ErrNotDeletable):
+		return ErrFieldValidation.WithMessage(err.Error())
+	case errors.Is(err, store.ErrNotFound):
+		return ErrUnknownDevice.WithMessage(err.Error())
 	}
 	return ErrInvalidJSON.WithMessage(err.Error())
 }

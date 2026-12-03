@@ -224,6 +224,19 @@ MeowPC. При блокере: делаю всё, что от него не за
     падало с «unknown dialect ""». `dialectOf` заведён один раз (префикс → postgres,
     иначе sqlite) и используется и `openStore` (env), и `openStoreAt` (CLI `migrate-db`).
     Ключи, секрет сессий и гео-файл остаются в `KROT_DATA` — они в базу не переезжают.
+ 27. **toAPI терял code валидации.** Значение select вне списка отвечало
+    `invalid_json` (400) с текстом «field_validation: …», хотя spec §9 требует
+    `field_validation` (422). Причина: `toAPI` узнавал только `APIError`, а
+    `model.ErrFieldValidation` — обычный error. Добавлен разбор через `errors.Is`:
+    `ErrFieldValidation`/`store.ErrDuplicate`/`store.ErrNotDeletable` →
+    `field_validation` (422), `store.ErrNotFound` → `unknown_device` (404).
+    Тест: `TestSelectValueValidationCode`. Проверено живым запросом на
+    `krot.zaininlab.ru`: 422 + `code":"field_validation"`.
+ 28. **Справочники заполнены частично.** Шесть полей spec §16 (владелец,
+    местоположение, инвентарный номер, состояние, описание, комментарий) созданы
+    через API панели; состояния — select из четырёх значений. Города, помещения и
+    люди не заведены: их содержание — данные офиса, придумывать их нельзя
+    (панель принимает справочники руками оператора).
 
 
 ## Открытые блокеры
