@@ -29,7 +29,23 @@ const usage = `krot-agent <команда>
   version      версия агента`
 
 func main() {
+	if printsToConsole(os.Args[1:]) {
+		attachConsole()
+	}
 	os.Exit(run(os.Args[1:]))
+}
+
+// printsToConsole: команды, которые печатают результат человеку. Служба, лоток
+// и запуск лотка ничего не печатают — консоль им не нужна.
+func printsToConsole(args []string) bool {
+	if len(args) == 0 {
+		return true
+	}
+	switch args[0] {
+	case "run", "tray", "tray-launch":
+		return false
+	}
+	return true
 }
 
 func run(args []string) int {
@@ -61,15 +77,19 @@ func run(args []string) int {
 	case "report-now":
 		d, err := deps(dir)
 		if err != nil {
+			agent.AppendReportLog(dir, "репорт не собран: "+err.Error())
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
 		if err := agent.RunOnce(d); err != nil {
+			agent.AppendReportLog(dir, "репорт не отправлен: "+err.Error())
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
 		st, _ := agent.LoadStatus(agent.StatusPath(dir))
-		fmt.Printf("код %s: %s %s\n", st.Code, st.Result, st.Reason)
+		msg := fmt.Sprintf("код %s: %s %s", st.Code, st.Result, st.Reason)
+		agent.AppendReportLog(dir, msg)
+		fmt.Println(msg)
 		return 0
 	case "tray":
 		return trayMain(dir)

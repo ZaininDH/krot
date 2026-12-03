@@ -244,8 +244,14 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			switch showMenu(hwnd) {
 			case menuSend:
 				full, err := deps(trayDir)
-				if err == nil {
-					_ = agent.RunOnce(full)
+				if err != nil {
+					trayDeps.Log("лоток: репорт не собран: " + err.Error())
+					break
+				}
+				if err := agent.RunOnce(full); err != nil {
+					trayDeps.Log("лоток: репорт не отправлен: " + err.Error())
+				} else {
+					trayDeps.Log("лоток: репорт отправлен")
 				}
 			case menuPanel:
 				openPanel(agent.DefaultDir())
@@ -262,8 +268,14 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			}
 		case wmLButtonDblClk:
 			full, err := deps(trayDir)
-			if err == nil {
-				_ = agent.RunOnce(full)
+			if err != nil {
+				trayDeps.Log("лоток: репорт не собран: " + err.Error())
+				break
+			}
+			if err := agent.RunOnce(full); err != nil {
+				trayDeps.Log("лоток: репорт не отправлен: " + err.Error())
+			} else {
+				trayDeps.Log("лоток: репорт отправлен")
 			}
 		}
 		return 0

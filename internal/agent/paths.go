@@ -59,6 +59,15 @@ func ExePath(dir string) string      { return filepath.Join(dir, "krot-agent.exe
 // пишется на диск. Скрипт установки печатает хвост этого журнала.
 func InstallLogPath(dir string) string { return filepath.Join(dir, "install.log") }
 
+// ReportLogPath: журнал ручного репорта. Бинарник собран без консоли, и
+// «report-now» в интерактивной консоли печатает в никуда: человек видит
+// мелькнувшее окно и не знает, отправлен репорт или нет. Результат пишется на
+// диск, и его можно прочитать удалённо.
+func ReportLogPath(dir string) string { return filepath.Join(dir, "report.log") }
+
+// AppendReportLog: результат ручного репорта в журнал.
+func AppendReportLog(dir, msg string) { appendLog(ReportLogPath(dir), msg) }
+
 // AppendInstallLog: шаг установки в журнал. Каталог создаётся заранее: первая
 // запись может быть и про отказ.
 func AppendInstallLog(dir, msg string) { appendLog(InstallLogPath(dir), msg) }

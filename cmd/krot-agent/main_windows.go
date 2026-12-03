@@ -27,6 +27,22 @@ const serviceName = "krot-agent"
 // консоли сообщение никуда не попадает.
 var procIsUserAnAdmin = windows.NewLazySystemDLL("shell32.dll").NewProc("IsUserAnAdmin")
 
+var procAttachConsole = windows.NewLazySystemDLL("kernel32.dll").NewProc("AttachConsole")
+
+// attachConsole: агент собирается без консоли (-H=windowsgui), и консоль
+// родителя не наследуется. Вывод install, report-now и status уходил в никуда:
+// человек видел мелькнувшее окно и не получал ни строки. Консоль родителя
+// подключается явно; в GUI-процессе стандартные дескрипторы были пустыми,
+// поэтому stdout и stderr переоткрываются после подключения.
+func attachConsole() {
+	const attachParentProcess = 0xFFFFFFFF
+	if r, _, _ := procAttachConsole.Call(attachParentProcess); r == 0 {
+		return
+	}
+	os.Stdout = os.NewFile(1, "stdout")
+	os.Stderr = os.NewFile(2, "stderr")
+}
+
 // platformRun: службу запускает диспетчер служб, и цикл живёт под его
 // управлением (stop-запрос останавливает отправку). Из интерактивного сеанса
 // svc.Run не работает — там цикл идёт напрямую (ручной прогон, report-now).

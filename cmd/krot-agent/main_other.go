@@ -17,6 +17,9 @@ func platformRun(d *agent.Deps) int {
 	return 1
 }
 
+// attachConsole: на Unix консоль есть всегда, хук пустой
+func attachConsole() {}
+
 // platformUnbindExe: на Unix бинарник не занят процессом, и хук пустой
 func platformUnbindExe(path string) {}
 
