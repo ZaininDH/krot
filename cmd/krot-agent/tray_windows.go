@@ -50,7 +50,7 @@ var (
 	procCreateDIBSection    = gdi32.NewProc("CreateDIBSection")
 	procCreateBitmap        = gdi32.NewProc("CreateBitmap")
 	procCreateIconIndirect  = user32.NewProc("CreateIconIndirect")
-	procDestroyIcon         = gdi32.NewProc("DestroyIcon")
+	procDestroyIcon         = user32.NewProc("DestroyIcon")
 	procCreateMutexW        = kernel32.NewProc("CreateMutexW")
 	procGetProcAddress      = kernel32.NewProc("GetProcAddress")
 	procSetTimer            = user32.NewProc("SetTimer")
@@ -344,12 +344,23 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 // проверять без человека за экраном: окно лотка создаётся только в сеансе
 // вошедшего пользователя, и служба (LocalSystem) создать окно не может.
 // Флаг содержит путь PNG; после рисования флаг снимается.
+// previewBeats: счётчик таймера снимка. Журнал лотка пишется через handle
+// запускающего, и по нему нельзя убедиться, что цикл сообщений лотка работает:
+// при отсутствии флага таймер отмечает жизнь в preview.log (файл создаёт сам
+// лоток), и по нему видно, доходит ли таймер
+var previewBeats int
+
 func checkPreviewFlag() {
 	flag := agent.PreviewFlagPath(trayDir)
 	data, err := os.ReadFile(flag)
 	if err != nil {
+		previewBeats++
+		if previewBeats%3 == 1 {
+			agent.AppendPreviewLog(trayDir, "лоток жив, таймер снимка")
+		}
 		return
 	}
+	previewBeats = 0
 	mode, out := agent.ParsePreviewFlag(string(data))
 	if out == "" {
 		out = agent.PreviewPath(trayDir)

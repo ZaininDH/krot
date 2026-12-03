@@ -227,3 +227,15 @@
     паникой. Перебор стилей остаётся в `win-test`, лоток его не вызывает;
     GetLastError читается двухзначной формой с ok (guard-тест
     internal/agent/lasterr_test.go).
+
+66. Выход лотка не падает: DestroyIcon берётся из user32.dll. Лоток, получив
+    просьбу службы выйти, снимал значок и падал с «Failed to find DestroyIcon
+    procedure in gdi32.dll» — `LazyProc` из чужой dll паникует при первом
+    вызове. Guard-тест internal/agent/proc_dll_test.go сверяет dll по имени
+    процедуры (DestroyIcon, CreateIconIndirect, SetTimer, GetSystemMetrics,
+    EndMenu — user32; CreateDIBSection, CreateBitmap — gdi32;
+    Shell_NotifyIconW — shell32).
+67. Цикл сообщений лотка проверяется без человека: при отсутствии флага таймер
+    снимка пишет «лоток жив, таймер снимка» в preview.log (файл создаёт сам
+    лоток). Журнал лотка пишется через handle, который передал запускающий, и
+    по нему нельзя отличить живой цикл от лотка, который не получает сообщений.
