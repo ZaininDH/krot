@@ -383,7 +383,7 @@ func showMenu(hwnd uintptr) uintptr {
 	for i, line := range agent.TrayMenuLines(loadStatus(trayDir)) {
 		id := uintptr(menuInfo) + uintptr(i)
 		menuTexts[id] = line
-		addOwnerItem(hMenu, id, mfDisabled)
+		addOwnerItem(hMenu, id, mfGrayed)
 		menuLastID = id
 	}
 	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)

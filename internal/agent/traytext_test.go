@@ -144,3 +144,22 @@ func TestTrayActions(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitTrayLineAccent(t *testing.T) {
+	cases := []struct {
+		text, label, value string
+	}{
+		{"машина KR-DPNW", "машина", "KR-DPNW"},
+		{"агент 1.0.53", "агент", "1.0.53"},
+		{"регистрация на сервере…", "регистрация", "на сервере…"},
+		{"выход из строя", "выход", "из строя"},
+		{"KR-DPNW", "", "KR-DPNW"},
+		{"", "", ""},
+	}
+	for _, c := range cases {
+		label, value := SplitTrayLine(c.text)
+		if label != c.label || value != c.value {
+			t.Errorf("строка %q: подпись %q значение %q, надо %q %q", c.text, label, value, c.label, c.value)
+		}
+	}
+}

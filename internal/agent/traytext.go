@@ -6,7 +6,10 @@ package agent
 
 import (
 	"fmt"
+	"strings"
 	"time"
+
+	"github.com/ZaininDH/krot/internal/codes"
 )
 
 // TrayAction — строка действия во всплывающем окне лотка. Key стабилен: по нему
@@ -25,6 +28,32 @@ func TrayActions(st *Status) []TrayAction {
 		{Key: "panel", Label: "Открыть панель"},
 		{Key: "exit", Label: "Выход"},
 	}
+}
+
+// IsMachineCode: код машины словами: KR- и четыре символа алфавита кодов.
+// Лоток красит код акцентом, и ему нужно отличить код от любой другой строки
+func IsMachineCode(text string) bool {
+	if len(text) != 7 || !strings.HasPrefix(text, "KR-") {
+		return false
+	}
+	for _, r := range text[3:] {
+		if !strings.ContainsRune(codes.Alphabet, r) {
+			return false
+		}
+	}
+	return true
+}
+
+// SplitTrayLine: строка сводки на подпись и значение. Код машины пишется
+// акцентом, подпись — обычным цветом: в лотке оператор читает код, и он должен
+// выделяться один. Строка без пробела («регистрация на сервере…») — значение
+// целиком, подписи нет
+func SplitTrayLine(text string) (label, value string) {
+	i := strings.Index(text, " ")
+	if i < 0 {
+		return "", text
+	}
+	return text[:i], text[i+1:]
 }
 
 // TrayPopupCode: код машины — единственное, что оператор читает в лотке.

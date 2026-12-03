@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/ZaininDH/krot/internal/agent"
 	"golang.org/x/sys/windows"
 )
 
@@ -201,13 +202,23 @@ func paintMenuItem(hdc uintptr, r rectLL, text string, selected, disabled bool) 
 	if text == "" {
 		return
 	}
+	label, value := agent.SplitTrayLine(text)
+	y := y1 + (y2-y1-menuAscent)/2
+	x := x1 + menuGutter
+	// подпись строки сводки всегда тусклый: значение читается, подпись — фон
+	if label != "" {
+		drawText(hdc, x, y, label, colInk3)
+		x += len([]rune(label))*menuCharW + menuPad
+	}
 	c := colInk
 	switch {
-	case disabled:
-		c = colInk3
+	case agent.IsMachineCode(value):
+		// код машины — единственное, что оператор читает в лотке: он акцентом
+		c = colAccent
 	case selected:
 		c = colAccent
+	case disabled:
+		c = colInk3
 	}
-	y := y1 + (y2-y1-menuAscent)/2
-	drawText(hdc, x1+menuGutter, y, text, c)
+	drawText(hdc, x, y, value, c)
 }
