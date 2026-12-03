@@ -161,13 +161,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	exp := time.Now().UTC().Add(SessionTTL)
 	value := s.sessions.Sign(user.ID, exp)
+	secure := s.cookieSecure(r)
 	http.SetCookie(w, &http.Cookie{
 		Name: "krot_session", Value: value, Path: "/", HttpOnly: true,
-		SameSite: http.SameSiteStrictMode, Secure: s.secureCookie, Expires: exp,
+		SameSite: http.SameSiteStrictMode, Secure: secure, Expires: exp,
 	})
 	http.SetCookie(w, &http.Cookie{
 		Name: "krot_csrf", Value: s.csrfValue(value), Path: "/", HttpOnly: false,
-		SameSite: http.SameSiteStrictMode, Secure: s.secureCookie,
+		SameSite: http.SameSiteStrictMode, Secure: secure,
 	})
 	if err := s.st.AppendEvent(store.Event{Type: "user_login", Actor: user.Login, At: nowUTC()}); err != nil {
 		WriteError(w, r, toAPI(err))

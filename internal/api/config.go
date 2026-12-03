@@ -183,3 +183,17 @@ func (s *Server) SetPanelDir(dir string) { s.panelDir = dir }
 // SetSecureCookie: за TLS-прокси cookie Secure; локальный http без TLS — false,
 // иначе панель не получает сессию (spec §10).
 func (s *Server) SetSecureCookie(v bool) { s.secureCookie = v }
+
+// cookieSecure: прокси (NPM) сообщает транспортом X-Forwarded-Proto, как пришёл
+// запрос. Cookie Secure ставится только когда клиент пришёл по TLS: за http
+// Secure cookie не возвращается обратно, и панель остаётся без сессии.
+// --insecure-cookie задаёт false и за TLS (локальный прогон).
+func (s *Server) cookieSecure(r *http.Request) bool {
+	if !s.secureCookie {
+		return false
+	}
+	if p := r.Header.Get("X-Forwarded-Proto"); p != "" {
+		return p == "https"
+	}
+	return true
+}

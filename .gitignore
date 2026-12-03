@@ -21,3 +21,5 @@ web/dist/*
 # собранные бинарники
 bin/
 *.exe
+krot-agent
+krot-agent.exe

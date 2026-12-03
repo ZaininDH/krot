@@ -530,3 +530,48 @@ func TestSecureCookieFlag(t *testing.T) {
 		}
 	}
 }
+
+// X-Forwarded-Proto задаёт Secure: прокси сообщает, как пришёл запрос (spec §10).
+// NPM ставит этот заголовок, и cookie становится Secure только когда клиент
+// пришёл по TLS. Иначе панель за прокси по http не получает сессию: login
+// проходит, а каждый следующий запрос — 401.
+func TestCookieSecureFromForwardedProto(t *testing.T) {
+	srv, st := newTestServer(t)
+	addUser(t, st, "boss", "secret-word-1", "operator")
+	for _, tc := range []struct {
+		proto  string
+		secure bool
+	}{
+		{"http", false},
+		{"https", true},
+	} {
+		w := loginWithProto(t, srv, "boss", "secret-word-1", tc.proto)
+		if w.Code != 200 {
+			t.Fatalf("login %s: code %d", tc.proto, w.Code)
+		}
+		for _, c := range w.Result().Cookies() {
+			if c.Secure != tc.secure {
+				t.Fatalf("proto %s: cookie %s Secure=%v, нужно %v", tc.proto, c.Name, c.Secure, tc.secure)
+			}
+		}
+	}
+	// флаг insecure-cookie сильнее заголовка: локальный прогон всегда без Secure
+	srv.SetSecureCookie(false)
+	w := loginWithProto(t, srv, "boss", "secret-word-1", "https")
+	for _, c := range w.Result().Cookies() {
+		if c.Secure {
+			t.Fatalf("insecure-cookie: cookie %s остался Secure за https", c.Name)
+		}
+	}
+}
+
+func loginWithProto(t *testing.T, srv *Server, login, password, proto string) *httptest.ResponseRecorder {
+	t.Helper()
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "/api/v1/login", strings.NewReader(`{"login":"`+login+`","password":"`+password+`"}`))
+	if proto != "" {
+		r.Header.Set("X-Forwarded-Proto", proto)
+	}
+	srv.Routes().ServeHTTP(w, r)
+	return w
+}
