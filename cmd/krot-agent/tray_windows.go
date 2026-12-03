@@ -49,7 +49,7 @@ var (
 	procShellNotifyIconW    = shell32.NewProc("Shell_NotifyIconW")
 	procCreateDIBSection    = gdi32.NewProc("CreateDIBSection")
 	procCreateBitmap        = gdi32.NewProc("CreateBitmap")
-	procCreateIconIndirect  = gdi32.NewProc("CreateIconIndirect")
+	procCreateIconIndirect  = user32.NewProc("CreateIconIndirect")
 	procDestroyIcon         = gdi32.NewProc("DestroyIcon")
 )
 
@@ -151,7 +151,8 @@ func trayMain(dir string) int {
 	trayNID.uCallbackMessage = wmUserTray
 	trayNID.hIcon = hIcon
 	setTip(&trayNID, tooltip(loadStatus(dir)))
-	if ok, _, _ := procShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&trayNID))); ok == 0 {
+	ok, _, _ := procShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&trayNID)))
+	if ok == 0 {
 		fmt.Println("лоток: значок не добавлен")
 		return 1
 	}
@@ -312,8 +313,10 @@ func trayIconHandle() uintptr {
 		size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), width: w,
 		height: uint32(-h), planes: 1, bits: 32,
 	}}
-	dib, _, _ := procCreateDIBSection.Call(0, uintptr(unsafe.Pointer(&bi)),
-		uintptr(unsafe.Pointer(&pix)), 0, 0, 0)
+	// аргументы CreateDIBSection: hdc, BITMAPINFO*, iUsage (DIB_RGB_COLORS=0),
+	// указатель на пиксели, секция, offset
+	dib, _, _ := procCreateDIBSection.Call(0, uintptr(unsafe.Pointer(&bi)), 0,
+		uintptr(unsafe.Pointer(&pix)), 0, 0)
 	if dib == 0 {
 		return 0
 	}
