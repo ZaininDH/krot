@@ -119,10 +119,11 @@ func fetchSigned(fetch Fetcher, src, name string) (root, body, sig []byte, err e
 }
 
 // platformAsset: ассет своей платформы; чужой платформы нет — установка не
-// делается.
-func platformAsset(rel *Release) (*Asset, error) {
+// делается. Платформа задаётся аргументом: на Linux проверяется канал, который
+// агент отдаёт Windows-машине.
+func platformAsset(rel *Release, goos, goarch string) (*Asset, error) {
 	for _, a := range rel.Assets {
-		if a.OS == runtime.GOOS && a.Arch == runtime.GOARCH {
+		if a.OS == goos && a.Arch == goarch {
 			if !strings.HasPrefix(a.URL, "https://") {
 				return nil, fmt.Errorf("ассет %s: URL нужен https", a.Name)
 			}
@@ -139,6 +140,12 @@ func platformAsset(rel *Release) (*Asset, error) {
 // Возвращает installed; при отказе бинарник остаётся прежним (запись идёт
 // только после совпадения контрольной суммы).
 func Update(fetch Fetcher, sources []string, channel, current, exePath string) (bool, error) {
+	return UpdateFor(fetch, sources, channel, current, exePath, runtime.GOOS, runtime.GOARCH)
+}
+
+// UpdateFor: то же для заданной платформы. Живая проверка канала (GitHub)
+// идёт под Linux и ставит windows-ассет: UpdateFor это и позволяет.
+func UpdateFor(fetch Fetcher, sources []string, channel, current, exePath, goos, goarch string) (bool, error) {
 	rel, err := CheckRelease(fetch, sources, channel, current)
 	if err != nil {
 		return false, err
@@ -146,11 +153,12 @@ func Update(fetch Fetcher, sources []string, channel, current, exePath string) (
 	if rel == nil {
 		return false, nil
 	}
-	asset, err := platformAsset(rel)
+	asset, err := platformAsset(rel, goos, goarch)
 	if err != nil {
 		return false, err
 	}
-	raw, err := fetch.Get(asset.URL)
+	// тело ассета читается целиком: Get ограничивает мелкие JSON-тела
+	raw, err := fetchAsset(fetch, asset.URL)
 	if err != nil {
 		return false, fmt.Errorf("ассет %s: %v", asset.Name, err)
 	}
@@ -165,4 +173,16 @@ func Update(fetch Fetcher, sources []string, channel, current, exePath string) (
 		return false, err
 	}
 	return true, nil
+}
+
+// assetFetcher: транспорт, умеющий скачать тело релиза целиком.
+type assetFetcher interface {
+	FetchAsset(url string) ([]byte, error)
+}
+
+func fetchAsset(fetch Fetcher, url string) ([]byte, error) {
+	if af, ok := fetch.(assetFetcher); ok {
+		return af.FetchAsset(url)
+	}
+	return fetch.Get(url)
 }

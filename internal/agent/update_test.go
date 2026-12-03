@@ -1,11 +1,12 @@
 package agent
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
-	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/ZaininDH/krot/internal/api"
@@ -37,7 +38,7 @@ func releaseKeyring(t *testing.T) (release *keys.KeyPair, rootJSON []byte) {
 func releaseBody(t *testing.T, channel, version, exeURL, sha string) []byte {
 	t.Helper()
 	raw, err := json.Marshal(Release{Channel: channel, Version: version, Assets: []Asset{
-		{Name: "krot-agent.exe", URL: exeURL, SHA256: sha, OS: runtime.GOOS, Arch: runtime.GOARCH},
+		{Name: "krot-agent.exe", URL: exeURL, SHA256: sha, OS: goosTest, Arch: goarchTest},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -59,6 +60,13 @@ func releaseFiles(t *testing.T, rel *keys.KeyPair, rootJSON, body []byte, exe []
 }
 
 const newExe = "новый бинарник агента"
+
+// платформа тестового канала: агент на Windows машине читает windows/amd64,
+// тесты идут под Linux, поэтому платформа задаётся константами
+const (
+	goosTest   = "linux"
+	goarchTest = "amd64"
+)
 
 func installedExe(t *testing.T, path string) string {
 	t.Helper()
@@ -324,5 +332,102 @@ func TestUpdateSetsRestart(t *testing.T) {
 	}
 	if installedExe(t, d.ExePath) != newExe {
 		t.Fatal("бинарник не обновлён в цикле")
+	}
+}
+
+// Живая проверка канала: репозиторий ZaininDH/krot, анонимное чтение,
+// настоящая цепочка, скачивание ассета и sha256. Тест трогает сеть, поэтому
+// включается только по флагу: KROT_LIVE_TEST=1 go test -run Live ./internal/agent
+func TestLiveChannelInstallsRealAsset(t *testing.T) {
+	if os.Getenv("KROT_LIVE_TEST") == "" {
+		t.Skip("живой тест выключен")
+	}
+	dir := t.TempDir()
+	exe := dir + "/krot-agent.exe"
+	if err := os.WriteFile(exe, []byte("старый бинарник"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	installed, err := UpdateFor(HTTPFetcher{}, DefaultSources("ZaininDH/krot"), "stable", "1.0.0", exe, "windows", "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !installed {
+		t.Fatal("канал 1.0.1 не установился в 1.0.0")
+	}
+	raw, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) < 1000000 || !bytes.HasPrefix(raw, []byte("MZ")) {
+		t.Fatalf("установлено не окно: %d байт, начало %q", len(raw), raw[:2])
+	}
+	sum := fmt.Sprintf("%x", sha256.Sum256(raw))
+	if sum != liveSHA(t) {
+		t.Fatalf("sha256 установившегося файла %s, канал обещал %s", sum, liveSHA(t))
+	}
+}
+
+// liveSHA: контрольная сумма ассета из published-ассета .sha256 того же релиза
+func liveSHA(t *testing.T) string {
+	t.Helper()
+	raw, err := HTTPFetcher{}.Get("https://github.com/ZaininDH/krot/releases/download/v1.0.1/krot-agent.exe.sha256")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Fields(string(raw))[0]
+}
+
+// getOnly: транспорт без FetchAsset — тело ассета читается Get и обрезается
+// лимитом, sha256 не проходит, установка не делается
+type getOnly struct{ f *fakeFetcher }
+
+func (g getOnly) Get(url string) ([]byte, error) { return g.f.Get(url) }
+
+// bigAsset: тело ассета больше лимита Get (1 MiB); FetchAsset отдаёт целиком
+type bigAsset struct {
+	f    *fakeFetcher
+	body []byte
+}
+
+func (b bigAsset) Get(url string) ([]byte, error) { return b.f.Get(url) }
+
+func (b bigAsset) FetchAsset(url string) ([]byte, error) { return b.body, nil }
+
+// тело релиза больше лимита мелкого GET: агент читает его целиком и sha256
+// проходит; обрезанное тело установку не делает
+func TestUpdateReadsLargeAssetWhole(t *testing.T) {
+	rel, rootJSON := releaseKeyring(t)
+	big := append([]byte("MZ"), make([]byte, 1<<20+1024)...)
+	body := releaseBody(t, "stable", "1.1.0", "https://download.test/krot-agent.exe",
+		fmt.Sprintf("%x", sha256.Sum256(big)))
+	f := releaseFiles(t, rel, rootJSON, body, big)
+	dir := t.TempDir()
+	exe := dir + "/krot-agent.exe"
+	if err := os.WriteFile(exe, []byte("локальная версия"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	installed, err := Update(getOnly{f}, []string{sourceBase}, "stable", "1.0.0", exe)
+	if installed {
+		t.Fatal("обрезанное тело установлено")
+	}
+	if err == nil {
+		t.Fatal("обрезанное тело принято без ошибки")
+	}
+	if installedExe(t, exe) != "локальная версия" {
+		t.Fatal("бинарник тронут при обрезанном теле")
+	}
+	installed, err = Update(bigAsset{f, big}, []string{sourceBase}, "stable", "1.0.0", exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !installed {
+		t.Fatal("полное тело не установилось")
+	}
+	got, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(big) {
+		t.Fatalf("установлено %d байт, нужно %d", len(got), len(big))
 	}
 }

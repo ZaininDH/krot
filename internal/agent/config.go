@@ -26,10 +26,36 @@ type Fetcher interface {
 	Get(url string) ([]byte, error)
 }
 
-// HTTPFetcher — обычный GET с таймаутом.
-type HTTPFetcher struct{ Client *http.Client }
+// HTTPFetcher — обычный GET с таймаутом. JSON конфигурации и канала — тела
+// небольшие, они читаются с ограничением 1 MiB. Тело релиза (бинарник агента
+// ~12 МБ) читается FetchAsset: тем же лимитом оно было бы обрезано, и
+// sha256 никогда бы не совпал.
+type HTTPFetcher struct {
+	Client     *http.Client
+	Limit      int64
+	AssetLimit int64
+}
 
-func (f HTTPFetcher) Get(url string) ([]byte, error) {
+func (f HTTPFetcher) Get(url string) ([]byte, error) { return f.fetch(url, f.limit()) }
+
+// FetchAsset: тело ассета релиза целиком.
+func (f HTTPFetcher) FetchAsset(url string) ([]byte, error) { return f.fetch(url, f.assetLimit()) }
+
+func (f HTTPFetcher) limit() int64 {
+	if f.Limit > 0 {
+		return f.Limit
+	}
+	return 1 << 20
+}
+
+func (f HTTPFetcher) assetLimit() int64 {
+	if f.AssetLimit > 0 {
+		return f.AssetLimit
+	}
+	return 64 << 20
+}
+
+func (f HTTPFetcher) fetch(url string, limit int64) ([]byte, error) {
 	if f.Client == nil {
 		f.Client = &http.Client{Timeout: 15 * time.Second}
 	}
@@ -41,7 +67,7 @@ func (f HTTPFetcher) Get(url string) ([]byte, error) {
 	if res.StatusCode != 200 {
 		return nil, errors.New("код " + res.Status)
 	}
-	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	body, err := io.ReadAll(io.LimitReader(res.Body, limit))
 	if err != nil {
 		return nil, err
 	}

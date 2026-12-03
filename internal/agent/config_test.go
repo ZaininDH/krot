@@ -23,6 +23,11 @@ func (f *fakeFetcher) Get(url string) ([]byte, error) {
 	if !ok {
 		return nil, errors.New("404 " + url)
 	}
+	// боевой HTTPFetcher читает JSON с ограничением 1 MiB: mock делает то же,
+	// иначе обрезка тела не проверяется
+	if len(b) > 1<<20 {
+		b = b[:1<<20]
+	}
 	return b, nil
 }
 
