@@ -1,6 +1,8 @@
 package store
 
 import (
+	"bytes"
+	"compress/gzip"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -30,6 +32,25 @@ func TestDeviceHints(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.SetHardwareModule(d.ID, "rustdesk", []byte(`{"id":"1111111111","version":"1.2.6"}`)); err != nil {
+		t.Fatal(err)
+	}
+	// версия агента берётся из последнего снимка: два снимка, старый и новый.
+	// payload в базе лежит gzip-ом, как в production.
+	gz := func(s string) []byte {
+		var buf bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+		zw.Write([]byte(s))
+		zw.Close()
+		return buf.Bytes()
+	}
+	if _, err := s.AddSnapshot(Snapshot{DeviceID: d.ID, CollectedAt: "2026-12-02T10:00:00Z",
+		SHA256: "aaa", AcceptedAt: "2026-12-02T10:00:01Z",
+		Payload: gz(`{"agent_version":"1.0.33","collected_at":"2026-12-02T10:00:00Z"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddSnapshot(Snapshot{DeviceID: d.ID, CollectedAt: "2026-12-02T12:00:00Z",
+		SHA256: "bbb", AcceptedAt: "2026-12-02T12:00:01Z",
+		Payload: gz(`{"agent_version":"1.0.34","collected_at":"2026-12-02T12:00:00Z"}`)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -69,6 +90,9 @@ func TestDeviceHints(t *testing.T) {
 	if h.RustdeskID != "1111111111" || h.RustdeskVer != "1.2.6" {
 		t.Fatalf("rustdesk %+v", h)
 	}
+	if h.AgentVersion != "1.0.34" {
+		t.Fatalf("версия агента берётся из последнего снимка, получил %q", h.AgentVersion)
+	}
 	if h.City != "Москва" || h.Room != "кабинет 3" {
 		t.Fatalf("location %+v", h)
 	}
@@ -78,7 +102,7 @@ func TestDeviceHints(t *testing.T) {
 	// второе устройство ничего не собрало: пустая подсказка, а не отсутствие
 	// записи и не ноль вместо пустого (spec §18).
 	o := hints[other.ID]
-	if o.CPU != "" || o.FreeMB != 0 || o.User != "" {
+	if o.CPU != "" || o.FreeMB != 0 || o.User != "" || o.AgentVersion != "" {
 		t.Fatalf("пустая подсказка должна быть пустой: %+v", o)
 	}
 	if len(hints) != 2 {

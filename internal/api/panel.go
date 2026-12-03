@@ -148,9 +148,17 @@ func (s *Server) deviceDetail(w http.ResponseWriter, r *http.Request) {
 func snapshotsView(snaps []store.Snapshot) []map[string]any {
 	var out []map[string]any
 	for _, sp := range snaps {
+		var head struct {
+			AgentVersion string `json:"agent_version"`
+		}
+		// payload gzip-ом: версия в каноническом теле
+		if body, err := model.Gunzip(sp.Payload); err == nil {
+			_ = json.Unmarshal(body, &head)
+		}
 		out = append(out, map[string]any{
 			"collected_at": sp.CollectedAt, "sha256": sp.SHA256,
 			"accepted_at": sp.AcceptedAt, "size": len(sp.Payload),
+			"agent_version": head.AgentVersion,
 		})
 	}
 	return out

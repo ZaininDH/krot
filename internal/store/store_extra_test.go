@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func openTemp(t *testing.T) Store {
@@ -151,7 +152,8 @@ func TestGeoHistoryAndDeletionGuards(t *testing.T) {
 	if err != nil || len(cities) != 1 || cities[0] != "Москва" {
 		t.Fatalf("baseline %v err %v", cities, err)
 	}
-	if err := s.SaveGeoCache("203.0.113.9", "Россия", "Москва", "Москва", "Selectel", "2026-12-02T10:00:00Z"); err != nil {
+	fresh := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
+	if err := s.SaveGeoCache("203.0.113.9", "Россия", "Москва", "Москва", "Selectel", fresh); err != nil {
 		t.Fatal(err)
 	}
 	city, ok, err := s.GeoCache("203.0.113.9", 86400)

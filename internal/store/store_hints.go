@@ -4,26 +4,29 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+
+	"github.com/ZaininDH/krot/internal/model"
 )
 
 // DeviceHint — короткая сводка для таблицы панели: CPU, объём памяти,
 // свободное место, пользователь, RustDesk ID, город/помещение и владелец.
 // Считается одним пакетом запросов: панель не делает запрос на устройство.
 type DeviceHint struct {
-	DeviceID    int64  `json:"device_id"`
-	CPU         string `json:"cpu"`
-	MemoryMB    int    `json:"memory_mb"`
-	UsedMB      int    `json:"used_mb"`
-	FreeMB      int    `json:"free_mb"`
-	TotalMB     int    `json:"total_mb"`
-	User        string `json:"user"`
-	RustdeskID  string `json:"rustdesk_id"`
-	RustdeskVer string `json:"rustdesk_version"`
-	City        string `json:"city"`
-	Room        string `json:"room"`
-	Owner       string `json:"owner"`
-	LocationID  int64  `json:"location_id"`
-	OwnerID     int64  `json:"owner_id"`
+	DeviceID     int64  `json:"device_id"`
+	CPU          string `json:"cpu"`
+	MemoryMB     int    `json:"memory_mb"`
+	UsedMB       int    `json:"used_mb"`
+	FreeMB       int    `json:"free_mb"`
+	TotalMB      int    `json:"total_mb"`
+	AgentVersion string `json:"agent_version"`
+	User         string `json:"user"`
+	RustdeskID   string `json:"rustdesk_id"`
+	RustdeskVer  string `json:"rustdesk_version"`
+	City         string `json:"city"`
+	Room         string `json:"room"`
+	Owner        string `json:"owner"`
+	LocationID   int64  `json:"location_id"`
+	OwnerID      int64  `json:"owner_id"`
 }
 
 // DeviceHints возвращает подсказки по списку устройств. Пустой список —
@@ -102,6 +105,37 @@ func (s *sqlStore) DeviceHints(ids []int64) (map[int64]DeviceHint, error) {
 			}
 		}
 		out[id] = h
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	// версия агента: из последнего принятого снимка. Версия в теле репорта,
+	// отдельного столбца для неё нет — тело и есть источник.
+	rows, err = s.query("SELECT device_id, payload FROM snapshot s WHERE s.device_id IN "+in+
+		" AND s.collected_at = (SELECT MAX(collected_at) FROM snapshot WHERE device_id = s.device_id)", args...)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id int64
+		var payload []byte
+		if err := rows.Scan(&id, &payload); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		var v struct {
+			AgentVersion string `json:"agent_version"`
+		}
+		// payload снимка лежит gzip-ом: версия читается из канонического тела
+		body, err := model.Gunzip(payload)
+		if err == nil && json.Unmarshal(body, &v) == nil {
+			h := out[id]
+			h.AgentVersion = v.AgentVersion
+			out[id] = h
+		}
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()

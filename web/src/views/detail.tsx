@@ -478,6 +478,9 @@ export function DeviceDetail(props: { code: string; session: Session }) {
         <Row name="Идентификатор агента" desc="uuid, по которому агент узнаёт себя после переустановки">
           <span className="fs-s font-mono break-all">{dev.agent_uuid}</span>
         </Row>
+        <Row name="Версия агента" desc="версия из последнего принятого репорта">
+          <span className="fs-s font-mono whitespace-nowrap">{data.snapshots?.[0]?.agent_version || "—"}</span>
+        </Row>
         {can ? (
           <Row name="Действия" stack>
             <div className="flex flex-wrap items-center justify-end gap-2">
@@ -758,6 +761,7 @@ export function DeviceDetail(props: { code: string; session: Session }) {
               <TableRow className="border-b border-border">
                 <TableHead className="h-10 fs-xs">Собрано</TableHead>
                 <TableHead className="h-10 fs-xs">Принято</TableHead>
+                <TableHead className="h-10 fs-xs">Агент</TableHead>
                 <TableHead className="h-10 fs-xs text-right tabular-nums">Размер</TableHead>
                 <TableHead className="h-10 fs-xs">Контрольная сумма</TableHead>
               </TableRow>
@@ -767,6 +771,7 @@ export function DeviceDetail(props: { code: string; session: Session }) {
                 <TableRow key={s.collected_at + s.sha256}>
                   <TableCell className="fs-s whitespace-nowrap">{fmtStamp(s.collected_at)}</TableCell>
                   <TableCell className="fs-s text-muted-foreground whitespace-nowrap">{fmtStamp(s.accepted_at)}</TableCell>
+                  <TableCell className="fs-s font-mono whitespace-nowrap">{s.agent_version || "—"}</TableCell>
                   <TableCell className="fs-s text-right tabular-nums">{(s.size / 1024).toFixed(1)} КБ</TableCell>
                   <TableCell className="fs-s font-mono">{s.sha256.slice(0, 16)}…</TableCell>
                 </TableRow>

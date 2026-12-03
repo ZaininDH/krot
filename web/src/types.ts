@@ -23,6 +23,7 @@ export type Hint = {
   used_mb: number;
   free_mb: number;
   total_mb: number;
+  agent_version: string;
   user: string;
   rustdesk_id: string;
   rustdesk_version: string;
@@ -89,7 +90,7 @@ export type DetailResp = {
   device: Device;
   fields: FieldValue[] | null;
   hardware: Hardware | null;
-  snapshots: { collected_at: string; sha256: string; accepted_at: string; size: number }[] | null;
+  snapshots: { collected_at: string; sha256: string; accepted_at: string; size: number; agent_version: string }[] | null;
   first_snapshot_at: string;
   online: boolean;
 };

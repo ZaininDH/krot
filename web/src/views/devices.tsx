@@ -35,6 +35,7 @@ function DeviceTable(props: { devices: any[]; hints: Record<string, Hint> }) {
           <TableHead className={"h-10 fs-xs " + SEC}>Владелец</TableHead>
           <TableHead className={"h-10 fs-xs " + SEC}>Город / помещение</TableHead>
           <TableHead className={"h-10 fs-xs " + SEC}>RustDesk</TableHead>
+          <TableHead className="h-10 fs-xs">Агент</TableHead>
           <TableHead className="h-10 fs-xs">Последний репорт</TableHead>
         </TableRow>
       </TableHeader>
@@ -78,6 +79,9 @@ function DeviceTable(props: { devices: any[]; hints: Record<string, Hint> }) {
               </TableCell>
               <TableCell className={"fs-s font-mono " + SEC + " " + (h?.rustdesk_id ? "" : "text-muted-foreground/60")}>
                 {h?.rustdesk_id ?? "—"}
+              </TableCell>
+              <TableCell className={"fs-s font-mono whitespace-nowrap " + (h?.agent_version ? "" : "text-muted-foreground/60")}>
+                {h?.agent_version ?? "—"}
               </TableCell>
               <TableCell className="fs-s whitespace-nowrap">
                 {ago(d.last_report_at)}
