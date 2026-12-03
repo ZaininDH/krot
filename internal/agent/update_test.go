@@ -385,3 +385,65 @@ func TestUpdateReadsLargeAssetWhole(t *testing.T) {
 		t.Fatalf("установлено %d байт, нужно %d", len(got), len(big))
 	}
 }
+
+// бинарник освобождается до замены: лоток прежней версии держит образ, и
+// rename занятого файла даёт отказ. Хук обязан видеть старый файл.
+func TestUpdateUnbindsBeforeWrite(t *testing.T) {
+	rel, rootJSON := releaseKeyring(t)
+	body := releaseBody(t, "stable", "1.1.0", "https://download.test/krot-agent.exe",
+		fmt.Sprintf("%x", sha256.Sum256([]byte(newExe))))
+	f := releaseFiles(t, rel, rootJSON, body, []byte(newExe))
+	dir := t.TempDir()
+	exe := dir + "/krot-agent.exe"
+	if err := os.WriteFile(exe, []byte("старая версия"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	installed, err := Update(f, []string{sourceBase}, "stable", "1.0.0", exe,
+		func(path string) {
+			calls++
+			if path != exe {
+				t.Errorf("хук получил %q, нужен %q", path, exe)
+			}
+			if got, _ := os.ReadFile(path); string(got) != "старая версия" {
+				t.Errorf("unbind вызван после замены бинарника: %q", got)
+			}
+		})
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if !installed {
+		t.Fatal("обновление не установлено")
+	}
+	if calls != 1 {
+		t.Fatalf("unbind вызван %d раз", calls)
+	}
+	if installedExe(t, exe) != newExe {
+		t.Fatalf("бинарник не заменён: %q", installedExe(t, exe))
+	}
+}
+
+// прошлая версия снимается перед rename: os.Rename не перетирает .old, и
+// второй самообновление встает
+func TestWriteExeReplacesOldVersion(t *testing.T) {
+	dir := t.TempDir()
+	exe := dir + "/krot-agent.exe"
+	if err := os.WriteFile(exe, []byte("старая"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeExe(exe, []byte("новая")); err != nil {
+		t.Fatalf("writeExe: %v", err)
+	}
+	if installedExe(t, exe) != "новая" {
+		t.Fatal("бинарник не заменён")
+	}
+	if installedExe(t, exe+".old") != "старая" {
+		t.Fatal("прошлая версия не сохранена")
+	}
+	if err := writeExe(exe, []byte("следующая")); err != nil {
+		t.Fatalf("второй writeExe: %v", err)
+	}
+	if installedExe(t, exe+".old") != "новая" {
+		t.Fatalf("прошлая версия не перетёрта: %q", installedExe(t, exe+".old"))
+	}
+}
