@@ -63,11 +63,6 @@ func InstallLogPath(dir string) string { return filepath.Join(dir, "install.log"
 // запись может быть и про отказ.
 func AppendInstallLog(dir, msg string) { appendLog(InstallLogPath(dir), msg) }
 
-// AppendTrayLog: шаг лотка в журнал. Лоток поднимается без консоли (бинарник
-// собран windowsgui), и stdout в никуда: причина молчания значка видна только
-// из файла.
-func AppendTrayLog(dir, msg string) { appendLog(TrayLogPath(dir), msg) }
-
 func appendLog(path, msg string) {
 	if EnsureDir(filepath.Dir(path)) != nil {
 		return

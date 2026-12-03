@@ -131,8 +131,9 @@ func trayMain(dir string) int {
 	runtime.LockOSThread()
 	d, err := depsLite(dir)
 	if err != nil {
-		// бинарник собран без консоли: fmt.Println ушёл бы в никуда
-		agent.AppendTrayLog(dir, "лоток: "+err.Error())
+		// журнал лотка — stdout, который передаёт служба; этот путь без
+		// deps, и лоток не может дописать файл службы
+		fmt.Println("лоток:", err)
 		return 1
 	}
 	trayDeps = d

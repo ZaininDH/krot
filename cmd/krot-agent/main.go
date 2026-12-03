@@ -153,9 +153,12 @@ func depsLite(dir string) (*agent.Deps, error) {
 		Hostname:   osHostname(),
 		Now:        time.Now,
 		Config:     cfg,
-		// лоток пишет в свой файл: бинарник собран без консоли, и stdout
-		// пользовательского процесса уходит в никуда
-		Log: func(msg string) { agent.AppendTrayLog(dir, msg) },
+		// лоток пишет в stdout. Журнал ему передаёт служба: launchTray открывает
+		// tray.log и отдаёт handle как наследованный stdout. Сам лоток под
+		// пользователем файл службы дописать не может — файл создаёт служба, и
+		// ACE Пользователей на него ReadAndExecute. Лоток из HKLM Run пишет в
+		// никуда: бинарник собран без консоли
+		Log: func(msg string) { fmt.Println(msg) },
 	}, nil
 }
 
