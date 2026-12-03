@@ -21,31 +21,41 @@ type Fingerprint struct {
 // она не сохраняется.
 var ErrEmptyFingerprint = errors.New("fingerprint cannot identify a machine")
 
-// Canonical нормализует: UUID и MAC в верхний регистр, двоичные
-// разделители убираются, пустые значения отбрасываются, MAC и серийники
-// сортируются. Порядок полей фиксирован: uuid|macs|serials.
-func (f Fingerprint) Canonical() string {
+// Normalize: нормализованный fingerprint — регистр, разделители, сортировка и
+// дедупликация. Canonical и хеш считаются по нему; агент и сервер используют
+// одну функцию (spec §7).
+func (f Fingerprint) Normalize() Fingerprint {
 	norm := func(s string) string {
 		s = strings.ToUpper(s)
 		s = strings.ReplaceAll(s, ":", "")
 		s = strings.ReplaceAll(s, "-", "")
 		return strings.TrimSpace(s)
 	}
-	uuid := norm(f.SMBIOSUUID)
 	var macs, serials []string
+	seenMAC, seenSerial := map[string]bool{}, map[string]bool{}
 	for _, m := range f.MACs {
-		if n := norm(m); n != "" {
+		if n := norm(m); n != "" && !seenMAC[n] {
+			seenMAC[n] = true
 			macs = append(macs, n)
 		}
 	}
 	for _, s := range f.DiskSerials {
-		if n := norm(s); n != "" {
+		if n := norm(s); n != "" && !seenSerial[n] {
+			seenSerial[n] = true
 			serials = append(serials, n)
 		}
 	}
 	sort.Strings(macs)
 	sort.Strings(serials)
-	return uuid + "|" + strings.Join(macs, ",") + "|" + strings.Join(serials, ",")
+	return Fingerprint{SMBIOSUUID: norm(f.SMBIOSUUID), MACs: macs, DiskSerials: serials}
+}
+
+// Canonical нормализует: UUID и MAC в верхний регистр, двоичные
+// разделители убираются, пустые значения отбрасываются, MAC и серийники
+// сортируются. Порядок полей фиксирован: uuid|macs|serials.
+func (f Fingerprint) Canonical() string {
+	n := f.Normalize()
+	return n.SMBIOSUUID + "|" + strings.Join(n.MACs, ",") + "|" + strings.Join(n.DiskSerials, ",")
 }
 
 // Hash — sha256 канонического вида; по нему панель находит машину до одобрения.
