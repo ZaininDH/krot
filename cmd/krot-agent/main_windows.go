@@ -24,6 +24,12 @@ const serviceName = "krot-agent"
 // svc.Run не работает — там цикл идёт напрямую (ручной прогон, report-now).
 func platformRun(d *agent.Deps) int {
 	if isServiceRun() {
+		// лоток прежней версии держит образ файла: он снимается первым, и
+		// только после этого прошлая версия уходит с диска
+		if exe, err := os.Executable(); err == nil {
+			killStaleTray(exe)
+			_ = agent.CleanOldExe(exe)
+		}
 		if err := svc.Run(serviceName, &loop{d}); err != nil {
 			d.Log("служба: " + err.Error())
 			return 1
@@ -100,8 +106,10 @@ func platformInstall(dir string) int {
 		return 1
 	}
 	// служба останавливается на время замены бинарника: Windows не даёт
-	// переименовать занятый файл
+	// переименовать занятый файл. Лоток человека тоже держит образ — он
+	// поднимется заново при старте службы
 	_ = stopService()
+	killStaleTray(dst)
 	if exe != dst {
 		if err := agent.InstallExe(exe, dst); err != nil {
 			fmt.Fprintln(os.Stderr, err)

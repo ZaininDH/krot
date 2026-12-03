@@ -21,7 +21,7 @@ func TestLiveChannelInstallsRealAsset(t *testing.T) {
 	if err := os.WriteFile(exe, []byte("старый бинарник"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	installed, err := UpdateFor(HTTPFetcher{}, DefaultSources("ZaininDH/krot"), "stable", "1.0.3", exe, "windows", "amd64")
+	installed, err := UpdateFor(HTTPFetcher{}, DefaultSources("ZaininDH/krot"), "stable", "1.0.3", exe, nil, "windows", "amd64")
 	if err != nil {
 		t.Fatal(err)
 	}

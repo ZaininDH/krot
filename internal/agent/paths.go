@@ -45,6 +45,16 @@ func LogPath(dir string) string     { return filepath.Join(dir, "agent.log") }
 func TrayLogPath(dir string) string { return filepath.Join(dir, "tray.log") }
 func ExePath(dir string) string     { return filepath.Join(dir, "krot-agent.exe") }
 
+// CleanOldExe: снятие прошлой версии после самообновления. Служба работает из
+// krot-agent.exe, и .old ничем не занят; leftover от прежнего обновления
+// (WriteExe ператирает .old только при следующем обновлении) занимает место.
+func CleanOldExe(path string) error {
+	if _, err := os.Stat(path + ".old"); err != nil {
+		return nil // прошлой версии нет
+	}
+	return os.Remove(path + ".old")
+}
+
 // EnsureDir: каталог создаётся при установке и при первом прогоне; служба не
 // падает из-за отсутствия папки.
 func EnsureDir(dir string) error {

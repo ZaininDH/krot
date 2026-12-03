@@ -139,13 +139,13 @@ func platformAsset(rel *Release, goos, goarch string) (*Asset, error) {
 // Update: проверить канал, скачать ассет, сверить sha256, положить бинарник.
 // Возвращает installed; при отказе бинарник остаётся прежним (запись идёт
 // только после совпадения контрольной суммы).
-func Update(fetch Fetcher, sources []string, channel, current, exePath string) (bool, error) {
-	return UpdateFor(fetch, sources, channel, current, exePath, runtime.GOOS, runtime.GOARCH)
+func Update(fetch Fetcher, sources []string, channel, current, exePath string, unbind func(string)) (bool, error) {
+	return UpdateFor(fetch, sources, channel, current, exePath, unbind, runtime.GOOS, runtime.GOARCH)
 }
 
 // UpdateFor: то же для заданной платформы. Живая проверка канала (GitHub)
 // идёт под Linux и ставит windows-ассет: UpdateFor это и позволяет.
-func UpdateFor(fetch Fetcher, sources []string, channel, current, exePath, goos, goarch string) (bool, error) {
+func UpdateFor(fetch Fetcher, sources []string, channel, current, exePath string, unbind func(string), goos, goarch string) (bool, error) {
 	rel, err := CheckRelease(fetch, sources, channel, current)
 	if err != nil {
 		return false, err
@@ -168,6 +168,11 @@ func UpdateFor(fetch Fetcher, sources []string, channel, current, exePath, goos,
 	}
 	if len(raw) == 0 {
 		return false, fmt.Errorf("ассет %s пустой", asset.Name)
+	}
+	// бинарник освобождается перед заменой: лоток прежней версии держит
+	// образ, и rename даёт Access denied
+	if unbind != nil {
+		unbind(exePath)
 	}
 	if err := writeExe(exePath, raw); err != nil {
 		return false, err

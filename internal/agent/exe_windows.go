@@ -15,6 +15,12 @@ func writeExe(path string, raw []byte) error {
 		return err
 	}
 	if _, err := os.Stat(path); err == nil {
+		// .old — прошлая версия. Rename не перетирает существующий файл,
+		// поэтому прошлый оставляется заранее: иначе второй самообновление
+		// встает («target exists») и машина навсегда зависает на .old
+		if _, err := os.Stat(path + ".old"); err == nil {
+			_ = os.Remove(path + ".old")
+		}
 		if err := os.Rename(path, path+".old"); err != nil {
 			return err
 		}

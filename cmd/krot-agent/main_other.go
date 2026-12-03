@@ -17,6 +17,9 @@ func platformRun(d *agent.Deps) int {
 	return 1
 }
 
+// platformUnbindExe: на Unix бинарник не занят процессом, и хук пустой
+func platformUnbindExe(path string) {}
+
 func platformInstall(dir string) int {
 	fmt.Fprintln(os.Stderr, "агент работает на Windows")
 	return 1

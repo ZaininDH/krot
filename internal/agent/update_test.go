@@ -92,7 +92,7 @@ func TestUpdateInstallsNewerVersion(t *testing.T) {
 	if err := SaveQueue(dir+"/queue.json", []QueueItem{{CollectedAt: "2026-12-03T10:00:00Z", SHA256: "a", Body: []byte(`{}`)}}); err != nil {
 		t.Fatal(err)
 	}
-	installed, err := Update(f, []string{sourceBase}, "stable", "1.0.0", dir+"/krot-agent.exe")
+	installed, err := Update(f, []string{sourceBase}, "stable", "1.0.0", dir+"/krot-agent.exe", nil)
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestUpdateRefusesLowerVersion(t *testing.T) {
 	if err := os.WriteFile(dir+"/krot-agent.exe", []byte("локальная версия"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	installed, err := Update(f, []string{sourceBase}, "stable", "1.2.0", dir+"/krot-agent.exe")
+	installed, err := Update(f, []string{sourceBase}, "stable", "1.2.0", dir+"/krot-agent.exe", nil)
 	if installed {
 		t.Fatal("понижение версии установлено")
 	}
@@ -145,7 +145,7 @@ func TestUpdateRefusesSameVersion(t *testing.T) {
 	if err := os.WriteFile(dir+"/krot-agent.exe", []byte("локальная версия"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	installed, err := Update(f, []string{sourceBase}, "stable", "1.2.0", dir+"/krot-agent.exe")
+	installed, err := Update(f, []string{sourceBase}, "stable", "1.2.0", dir+"/krot-agent.exe", nil)
 	if installed {
 		t.Fatal("та же версия установлена")
 	}
@@ -169,7 +169,7 @@ func TestUpdateRefusesForeignSignature(t *testing.T) {
 	if err := os.WriteFile(dir+"/krot-agent.exe", []byte("локальная версия"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	installed, err := Update(f, []string{sourceBase}, "stable", "1.0.0", dir+"/krot-agent.exe")
+	installed, err := Update(f, []string{sourceBase}, "stable", "1.0.0", dir+"/krot-agent.exe", nil)
 	if installed {
 		t.Fatal("подпись чужого ключа установлена")
 	}
@@ -192,7 +192,7 @@ func TestUpdateRefusesSHA256Mismatch(t *testing.T) {
 	if err := os.WriteFile(dir+"/krot-agent.exe", []byte("локальная версия"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	installed, err := Update(f, []string{sourceBase}, "stable", "1.0.0", dir+"/krot-agent.exe")
+	installed, err := Update(f, []string{sourceBase}, "stable", "1.0.0", dir+"/krot-agent.exe", nil)
 	if installed {
 		t.Fatal("sha256 не проверен")
 	}
@@ -244,7 +244,7 @@ func TestUpdateRefusesHTTPAsset(t *testing.T) {
 	if err := os.WriteFile(dir+"/krot-agent.exe", []byte("локальная версия"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	installed, err := Update(f, []string{sourceBase}, "stable", "1.0.0", dir+"/krot-agent.exe")
+	installed, err := Update(f, []string{sourceBase}, "stable", "1.0.0", dir+"/krot-agent.exe", nil)
 	if installed {
 		t.Fatal("ассет по http установлен")
 	}
@@ -268,7 +268,7 @@ func TestUpdateRefusesMissingPlatformAsset(t *testing.T) {
 	if err := os.WriteFile(dir+"/krot-agent.exe", []byte("локальная версия"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	installed, err := Update(f, []string{sourceBase}, "stable", "1.0.0", dir+"/krot-agent.exe")
+	installed, err := Update(f, []string{sourceBase}, "stable", "1.0.0", dir+"/krot-agent.exe", nil)
 	if installed {
 		t.Fatal("ассет чужой платформы установлен")
 	}
@@ -284,7 +284,7 @@ func TestUpdateWithUnreachableRepo(t *testing.T) {
 	if err := os.WriteFile(dir+"/krot-agent.exe", []byte("локальная версия"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	installed, err := Update(f, []string{sourceBase}, "stable", "1.0.0", dir+"/krot-agent.exe")
+	installed, err := Update(f, []string{sourceBase}, "stable", "1.0.0", dir+"/krot-agent.exe", nil)
 	if installed {
 		t.Fatal("обновление без сети")
 	}
@@ -360,7 +360,7 @@ func TestUpdateReadsLargeAssetWhole(t *testing.T) {
 	if err := os.WriteFile(exe, []byte("локальная версия"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	installed, err := Update(getOnly{f}, []string{sourceBase}, "stable", "1.0.0", exe)
+	installed, err := Update(getOnly{f}, []string{sourceBase}, "stable", "1.0.0", exe, nil)
 	if installed {
 		t.Fatal("обрезанное тело установлено")
 	}
@@ -370,7 +370,7 @@ func TestUpdateReadsLargeAssetWhole(t *testing.T) {
 	if installedExe(t, exe) != "локальная версия" {
 		t.Fatal("бинарник тронут при обрезанном теле")
 	}
-	installed, err = Update(bigAsset{f, big}, []string{sourceBase}, "stable", "1.0.0", exe)
+	installed, err = Update(bigAsset{f, big}, []string{sourceBase}, "stable", "1.0.0", exe, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

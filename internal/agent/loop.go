@@ -64,6 +64,10 @@ type Deps struct {
 	ExePath   string
 	RunUpdate bool
 	Log       func(string)
+	// UnbindExe: снять процессы, которые держат бинарник (лоток прежней
+	// версии). Windows не даёт переименовать занятый файл; на других
+	// платформах хук пустой.
+	UnbindExe func(path string)
 }
 
 // Interval: интервал из конфигурации; пустая конфигурация — дефолт.
@@ -90,7 +94,7 @@ func RunOnce(d *Deps) error {
 	// обновление раньше сбора: новый бинарник будет запущен перезапуском
 	// службы, и следующий прогон идёт уже новой версией
 	if d.RunUpdate && d.Fetch != nil && d.ExePath != "" {
-		installed, err := Update(d.Fetch, agentSources(d), Channel(d.Config), d.AgentVersion, d.ExePath)
+		installed, err := Update(d.Fetch, agentSources(d), Channel(d.Config), d.AgentVersion, d.ExePath, d.UnbindExe)
 		if err != nil {
 			d.log("обновление: " + err.Error())
 		}
