@@ -42,6 +42,10 @@ var (
 	procBitBlt                = gdi32.NewProc("BitBlt")
 	procDeleteDC              = gdi32.NewProc("DeleteDC")
 	procGetDC                 = user32.NewProc("GetDC")
+	procIsWindowVisible       = user32.NewProc("IsWindowVisible")
+	procShowWindow            = user32.NewProc("ShowWindow")
+	procPrintWindow           = user32.NewProc("PrintWindow")
+	procUpdateWindow          = user32.NewProc("UpdateWindow")
 	procSetCursorPos          = user32.NewProc("SetCursorPos")
 	procEndMenu               = user32.NewProc("EndMenu")
 	procGetSystemMetrics      = user32.NewProc("GetSystemMetrics")
@@ -90,19 +94,24 @@ const (
 	wmLButtonDown = 0x0201
 	wmKillFocus   = 0x0007
 	wmCaptureChg  = 0x0215
-	wsPopup       = 0x14000000
-	wsExToolWin   = 0x00000080
-	swpShow       = 0x40
-	vkEscape      = 0x1B
-	vkReturn      = 0x0D
-	vkSpace       = 0x20
-	vkUp          = 0x26
-	vkDown        = 0x28
-	vkTab         = 0x09
-	srccopy       = 0x00CC0020
-	dwmCorner     = 33
-	dwmRound      = 2
-	pmRemove      = 1
+	// WS_POPUP = 0x80000000 (winuser.h). 0x14000000, которое стояло раньше, —
+	// WS_VISIBLE|WS_CLIPSIBLINGS|WS_CLIPCHILDREN, и CreateWindowExW на нём
+	// возвращает NULL без кода ошибки (проверено: «окно не создано», last=nil)
+	wsPopup     = 0x80000000
+	wsVisible   = 0x10000000
+	wsClip      = 0x04000000 | 0x02000000
+	wsExToolWin = 0x00000080
+	swpShow     = 0x40
+	vkEscape    = 0x1B
+	vkReturn    = 0x0D
+	vkSpace     = 0x20
+	vkUp        = 0x26
+	vkDown      = 0x28
+	vkTab       = 0x09
+	srccopy     = 0x00CC0020
+	dwmCorner   = 33
+	dwmRound    = 2
+	pmRemove    = 1
 )
 
 type rectLL struct{ left, top, right, bottom int32 }
@@ -197,15 +206,29 @@ func trayPopupPreview(dir, out string) error {
 	popupLog = func(s string) { agent.AppendPreviewLog(dir, "popup: "+s) }
 	defer func() { popupLog = nil }()
 	popupDpi = 96
-	popupDiagnose(popupLog)
 	makeFonts()
 	buildPopup(st)
 	if err := createPopup(60, 60); err != nil {
 		return err
 	}
+	step("окно создано")
+	// рисуем в dc окна напрямую: снимок не зависит от того, придёт окну
+	// WM_PAINT. Окну, которое человек не видит, рисования по WM_PAINT не
+	// приходило (проверено: ни одного WM_PAINT в журнале), и PrintWindow
+	// снимал окно без содержимого — чистый кадр
+	if hdc, _, _ := procGetDC.Call(popupHwnd); hdc != 0 {
+		paintPopup(hdc)
+		procReleaseDC.Call(popupHwnd, hdc)
+		if popupLog != nil {
+			popupLog("нарисовано в dc окна")
+		}
+	}
+	procUpdateWindow.Call(popupHwnd)
+	step("после update")
 	// окно рисуется по WM_PAINT: цикл крутится, пока не отрисуется
 	// окно держится 8 с: человек за экраном успевает его рассмотреть и
 	// прочитать строки; цикл нужен, по нему проходит WM_PAINT
+	step("цикл снимка")
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
 		var m msg
@@ -285,25 +308,38 @@ func createPopup(x, y int) error {
 	hwnd, r2, err := procCreateWindowExW.Call(wsExToolWin,
 		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(popupClass))),
 		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("krot"))),
-		wsPopup, uintptr(x), uintptr(y), uintptr(popupW), uintptr(popupH),
+		wsPopup|wsClip, uintptr(x), uintptr(y), uintptr(popupW), uintptr(popupH),
 		0, 0, hInst, 0)
 	if hwnd == 0 {
 		if popupLog != nil {
-			popupLog("окно: r1=" + fmt.Sprint(hwnd) + " r2=" + fmt.Sprint(r2) +
-				" err=" + fmt.Sprint(err) + " last=" + fmt.Sprint(windows.GetLastError()) +
-				" w=" + fmt.Sprint(popupW) + " h=" + fmt.Sprint(popupH))
+			popupLog(fmt.Sprintf("окно: hwnd=%#x r2=%#x err=%v last=%d w=%d h=%d", hwnd, r2,
+				err, lastErrCode(), popupW, popupH))
 		}
 		return fmt.Errorf("окно не создано")
+	}
+	if popupLog != nil {
+		popupLog(fmt.Sprintf("окно: hwnd=%#x w=%d h=%d", hwnd, popupW, popupH))
 	}
 	popupHwnd = hwnd
 	// углы скругляет DWM (Windows 11); на Windows 10 атрибут не поддерживается
 	var pref uint32 = dwmRound
 	procDwmSetWindowAttribute.Call(hwnd, dwmCorner, uintptr(unsafe.Pointer(&pref)), 4)
-	procSetWindowPos.Call(hwnd, ^uintptr(0), uintptr(x), uintptr(y), uintptr(popupW),
+	swp, r2, _ := procSetWindowPos.Call(hwnd, ^uintptr(0), uintptr(x), uintptr(y), uintptr(popupW),
 		uintptr(popupH), swpShow)
+	// ShowWindow: SetWindowPos с SWP_SHOWWINDOW оставлял окно невидимым
+	// (проверено: swp=1, visible=0)
+	sw, _, _ := procShowWindow.Call(hwnd, 5) // SW_SHOW
+	vis, _, _ := procIsWindowVisible.Call(hwnd)
+	if popupLog != nil {
+		popupLog(fmt.Sprintf("показ: swp=%#x show=%#x visible=%#x", swp, sw, vis))
+	}
 	procSetForegroundWindow.Call(hwnd)
 	procSetFocus.Call(hwnd)
 	procSetCapture.Call(hwnd)
+	// весь прямоугол помечается нуждающимся в рисовании: окно показано под
+	// чужими окнами, область обновления от показа пустая, и WM_PAINT не
+	// приходит (проверено: paint ни разу не вызывался, кадр чёрный)
+	procInvalidateRect.Call(hwnd, 0, 1)
 	return nil
 }
 
@@ -321,7 +357,25 @@ func popupLoop() {
 	}
 }
 
+// step: точка снимка в журнал. Лоток после снимка исчезал, и по журналу видно,
+// на каком шаге он заканчивается (кадр при этом выходил пустым)
+func step(s string) {
+	if popupLog != nil {
+		popupLog(s)
+	}
+}
+
+// popupMsgN: журнал сообщений окна снимка. Рисование приходит по WM_PAINT, и
+// по журналу видно, доходит он до окна или нет
+var popupMsgN int
+
 func popupWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
+	// журнал только окна снимка: диагностические окна съедают лимит, и
+	// сообщений снимка в журнале не оставалось
+	if popupMsgN < 30 && popupLog != nil && popupHwnd != 0 && hwnd == popupHwnd {
+		popupMsgN++
+		popupLog(fmt.Sprintf("msg %#x w=%#x hwnd=%#x", msg, wParam, hwnd))
+	}
 	switch msg {
 	case wmPaint:
 		var ps paintStruct
@@ -424,10 +478,25 @@ func closePopup(hwnd uintptr, key string) {
 }
 
 // paintPopup: содержимое окна. Текст, полосы и линия — единственные элементы.
+// paintN: журнал первого рисования. Окно рисуется на рабочем столе человека,
+// и «пустой кадр» без журнала не объясняет, рисовался контент или нет
+var paintN int
+
 func paintPopup(hdc uintptr) {
 	s := popupDpi / 96
 	if s < 1 {
 		s = 1
+	}
+	if paintN < 3 && popupLog != nil {
+		paintN++
+		popupLog(fmt.Sprintf("рисую w=%d h=%d строк=%d шрифт=%#x/%#x", popupW, popupH,
+			len(popupRows), popupFonts[0], popupFonts[1]))
+	}
+	// шрифт в dc окна — системный: он выбирается перед рисованием (кадр без
+	// шрифта выходил чёрным, текста не было)
+	var oldFont uintptr
+	if popupFonts[1] != 0 {
+		oldFont, _, _ = procSelectObject.Call(hdc, popupFonts[1])
 	}
 	fillRect(hdc, 0, 0, popupW, popupH, colBase)
 	line := 1
@@ -438,7 +507,14 @@ func paintPopup(hdc uintptr) {
 
 	y := padY * s
 	if popupCode != "" {
+		var prev uintptr
+		if popupFonts[0] != 0 {
+			prev, _, _ = procSelectObject.Call(hdc, popupFonts[0])
+		}
 		drawText(hdc, padX*s, y+(codeH*s-popupAscent[0])/2, popupCode, colAccent)
+		if prev != 0 {
+			procSelectObject.Call(hdc, prev)
+		}
 		y += codeH * s
 	}
 	for _, m := range popupMeta {
@@ -462,6 +538,9 @@ func paintPopup(hdc uintptr) {
 			c = colInk3
 		}
 		drawText(hdc, padX*s, textY, r.text, c)
+	}
+	if oldFont != 0 {
+		procSelectObject.Call(hdc, oldFont)
 	}
 }
 
@@ -543,13 +622,63 @@ func destroyFonts() {
 }
 
 // capturePopup: снимок окна в PNG — рисунок проверяется по файлу.
-func capturePopup(path string) error {
-	hdc, _, _ := procGetDC.Call(popupHwnd)
+// captureWindow: снимок окна через PrintWindow. Кадр области экрана под окном
+// давал чужие пиксели: окно создано и показано, но поверх него стоит окно
+// человека, и снимок вышел браузером (проверено). PrintWindow рисует окно в dc
+// независимо от того, чем оно закрыто. PW_CLIENTONLY = 1, PW_RENDERFULLCONTENT = 2
+func captureWindow(hwnd uintptr, w, h int, path string) error {
+	hdc, _, _ := procGetDC.Call(hwnd)
 	if hdc == 0 {
 		return fmt.Errorf("dc окна нет")
 	}
-	defer procReleaseDC.Call(popupHwnd, hdc)
-	return captureRect(hdc, 0, 0, popupW, popupH, path)
+	defer procReleaseDC.Call(hwnd, hdc)
+	bi := bitmapInfo{header: bitmapInfoHeader{
+		size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), width: uint32(w),
+		height: uint32(-h), planes: 1, bits: 32,
+	}}
+	var bits unsafe.Pointer
+	dib, _, _ := procCreateDIBSection.Call(hdc, uintptr(unsafe.Pointer(&bi)), 0,
+		uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if dib == 0 {
+		return fmt.Errorf("dib не создан")
+	}
+	defer procDeleteObject.Call(dib)
+	if bits == nil {
+		return fmt.Errorf("биты dib не заданы")
+	}
+	mem, _, _ := procCreateCompatibleDC.Call(hdc)
+	if mem == 0 {
+		return fmt.Errorf("dc памяти нет")
+	}
+	defer procDeleteDC.Call(mem)
+	old, _, _ := procSelectObject.Call(mem, dib)
+	procPrintWindow.Call(hwnd, mem, 1|2)
+	procSelectObject.Call(mem, old)
+	pix := unsafe.Slice((*byte)(bits), w*h*4)
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for row := 0; row < h; row++ {
+		for col := 0; col < w; col++ {
+			i := (row*w + col) * 4
+			img.Set(col, row, color.RGBA{R: pix[i+2], G: pix[i+1], B: pix[i], A: 255})
+		}
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return png.Encode(f, img)
+}
+
+func capturePopup(path string) error {
+	step("capture начинается, окно " + fmt.Sprintf("%#x", popupHwnd))
+	err := captureWindow(popupHwnd, popupW, popupH, path)
+	if err != nil {
+		step("capture отказ: " + err.Error())
+		return err
+	}
+	step("capture записан")
+	return nil
 }
 
 // captureRect: снимок прямоугольника dc в PNG. Источник — любой dc: окно, которое
@@ -660,9 +789,10 @@ func popupDiagnose(logf func(string)) {
 		style uintptr
 	}{
 		{"popup", wsPopup},
-		{"visible", 0x10000000},
+		{"popup+clip", wsPopup | wsClip},
+		{"popup+clip+visible", wsPopup | wsClip | wsVisible},
+		{"visible", wsVisible},
 		{"plain", 0},
-		{"border+visible", 0x00800000 | 0x10000000},
 	}
 	for _, c := range classes {
 		cls := windows.StringToUTF16Ptr(c.name)

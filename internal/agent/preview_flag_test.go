@@ -5,13 +5,11 @@ package agent
 
 import "testing"
 
-func TestPreviewFlagDoneIsNotACapture(t *testing.T) {
-	mode, out := ParsePreviewFlag(PreviewFlagText("done", ""))
-	if mode != "done" {
-		t.Fatalf("режим = %q, ожидается done", mode)
-	}
-	if out != "" {
-		t.Fatalf("путь = %q, ожидается пустой", out)
+func TestPreviewDoneMarkIsSeparateFile(t *testing.T) {
+	flag := PreviewFlagPath("d")
+	done := PreviewDonePath("d")
+	if flag == done {
+		t.Fatal("отметка и флаг — один файл: флаг создаёт служба, лоток его не перезаписывает")
 	}
 	if m, _ := ParsePreviewFlag("menu C:\\x\\y.png"); m != "menu" {
 		t.Fatalf("menu читается как %q", m)

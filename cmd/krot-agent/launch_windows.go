@@ -177,6 +177,12 @@ func enablePrivilege(name string) error {
 }
 
 func platformLaunchTrayIn(dir string, sess uint32) int {
+	// флаг выхода снимается перед подъёмом лотка: старый флаг из прежней пробы
+	// заставлял новый лоток выйти сразу после старта (проверено: «лоток: служба
+	// просит выйти» в журнале). Флаг создаёт служба, и она же его снимает
+	if err := agent.ClearTrayExit(dir); err != nil {
+		fmt.Fprintln(os.Stderr, "лоток: флаг выхода "+err.Error())
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -190,6 +196,10 @@ func platformLaunchTrayIn(dir string, sess uint32) int {
 }
 
 func platformLaunchTray(dir string) int {
+	// старый флаг выхода снимается до подъёма лотка (см. tray-launch-sess)
+	if err := agent.ClearTrayExit(dir); err != nil {
+		fmt.Fprintln(os.Stderr, "лоток: флаг выхода "+err.Error())
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

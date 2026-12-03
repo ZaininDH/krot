@@ -91,17 +91,37 @@ func PreviewFlagPath(dir string) string { return filepath.Join(dir, "preview.fla
 // окно, которое рисуем мы.
 func PreviewFlagText(mode, out string) string { return mode + " " + out }
 
+// PreviewFlagRun: флаг со значением запроса. Один и тот же запрос, записанный
+// дважды, лоток исполняет один раз: он сравнивает содержимое флага со своей
+// отметкой. Совпавшее содержимое пропускалось (проверено: второй запрос
+// «popup …» лоток пропустил). Запрос несёт номер: новый запрос — новый номер
+func PreviewFlagRun(mode, out, nonce string) string {
+	return "nonce " + nonce + " " + mode + " " + out
+}
+
+// PreviewDonePath: отметка исполненного снимка. Флаг в ProgramData создаёт
+// служба, и лоток под обычным пользователем не может его ни удалить, ни
+// перезаписать (проверено: флаг оставался, и каждый таймер открывал меню).
+// Отметку создаёт сам лоток: по ней видно, что этот снимок уже снят
+func PreviewDonePath(dir string) string { return filepath.Join(dir, "preview.done") }
+
 // ParsePreviewFlag: режим и путь из флага. Режим без пути — путь по умолчанию
 // (PreviewPath). Неизвестный режим читается как popup: новый режим не должен
 // менять поведение старого агента.
 func ParsePreviewFlag(text string) (mode, out string) {
+	if len(text) > 6 && text[:6] == "nonce " {
+		f := strings.Fields(text)
+		if len(f) >= 3 {
+			mode = f[2]
+			if len(f) > 3 {
+				out = strings.Join(f[3:], " ")
+			}
+			return mode, out
+		}
+	}
 	fields := strings.Fields(text)
 	if len(fields) == 0 {
 		return "popup", ""
-	}
-	if fields[0] == "done" {
-		// флаг, который лоток уже исполнял: повторный снимк не нужен
-		return "done", ""
 	}
 	if fields[0] == "menu" || fields[0] == "popup" {
 		if len(fields) > 1 {
@@ -111,6 +131,16 @@ func ParsePreviewFlag(text string) (mode, out string) {
 	}
 	// текст без режима: это путь старого агента, режим по умолчанию
 	return "popup", strings.Join(fields, " ")
+}
+
+// ParsePreviewNonce: номер запроса из флага. Флага без номера нет: старый
+// агент читает такие флаги как режим и путь
+func ParsePreviewNonce(text string) string {
+	f := strings.Fields(text)
+	if len(f) >= 2 && f[0] == "nonce" {
+		return f[1]
+	}
+	return ""
 }
 
 // AppendReportLog: результат ручного репорта в журнал.

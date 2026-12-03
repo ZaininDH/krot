@@ -118,11 +118,10 @@ func trayPreviewMenu(out string) error {
 	}
 	armMenuCapture(out)
 	agent.AppendPreviewLog(trayDir, "меню ставится в "+fmt.Sprint(menuCaptureX)+","+fmt.Sprint(menuCaptureY))
-	procSetCursorPos.Call(menuCaptureX, menuCaptureY)
 	if trayDeps != nil {
 		trayDeps.Log("лоток: меню для снимка в " + out)
 	}
-	showMenu(trayWnd)
+	showMenuAt(menuOwner(), int32(menuCaptureX), int32(menuCaptureY))
 	if !menuCaptureDone {
 		agent.AppendPreviewLog(trayDir, "меню нарисовано, кадр не записан")
 		return fmt.Errorf("меню не снято: кадр не записан")

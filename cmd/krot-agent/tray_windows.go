@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -134,6 +135,7 @@ type notifyIconData struct {
 // лоток один на процесс: окно, значок и данные значка общие
 var (
 	trayWnd   uintptr
+	menuWnd   uintptr
 	trayNID   notifyIconData
 	trayIconH uintptr
 	trayMu    sync.Mutex
@@ -206,6 +208,17 @@ func trayMain(dir string) int {
 		return 1
 	}
 	trayWnd = hwnd
+	// окно-владелец меню. Сообщения owner-draw (WM_MEASUREITEM/WM_DRAWITEM)
+	// доставляются владельцу меню, и на message-only окне лотка они не
+	// приходят: в журнале окна есть WM_INITMENU и WM_INITMENUPOPUP, а
+	// MEASUREITEM/DRAWITEM нет, и меню рисовалось полосами без текста. Окно
+	// невидимое (WS_POPUP без WS_VISIBLE, размер 0)
+	mw, _, _ := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(cls)), 0, wsPopup, 0, 0, 0, 0,
+		0, 0, hInst, 0)
+	if mw != 0 {
+		menuWnd = mw
+		agent.AppendPreviewLog(dir, fmt.Sprintf("владелец меню: hwnd=%#x", mw))
+	}
 	// снимок окна лотка рисует этот процесс: только он сидит в интерактивном
 	// сеансе. Служба просит снимок флагом, лоток проверяет флаг по таймеру
 	tid, _, _ := procSetTimer.Call(hwnd, uintptr(previewTimerID), uintptr(previewPollMs), 0)
@@ -269,6 +282,10 @@ func trayMain(dir string) int {
 		var m msg
 		ret, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
 		if ret == 0 || ret == ^uintptr(0) {
+			// цикл сообщений кончился: по ret видно, чем (0 = WM_QUIT,
+			// -1 = отказ GetMessage). Лоток выходил сразу после снимка, и
+			// причина в журнале не стояла
+			d.Log("лоток: цикл сообщений ret=" + fmt.Sprint(ret) + " msg=" + fmt.Sprintf("%#x", m.message))
 			break
 		}
 		procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
@@ -384,11 +401,15 @@ func checkPreviewFlag() {
 		}
 		return
 	}
-	previewBeats = 0
-	mode, out := agent.ParsePreviewFlag(string(data))
-	if mode == "done" {
+	// тот же номер запроса, что уже исполнен: лоток не повторяет снимок.
+	// Флаг лоток не перезаписывает и не удаляет (файл службы), поэтому
+	// отметка — отдельный файл, который создаёт лоток
+	done, err := os.ReadFile(agent.PreviewDonePath(trayDir))
+	if err == nil && strings.TrimSpace(string(done)) == agent.ParsePreviewNonce(string(data)) {
 		return
 	}
+	previewBeats = 0
+	mode, out := agent.ParsePreviewFlag(string(data))
 	if out == "" {
 		out = agent.PreviewPath(trayDir)
 	}
@@ -399,11 +420,6 @@ func checkPreviewFlag() {
 	// который передал запускающий, и лоток, поднятый автозапуском (HKLM Run),
 	// писать в него не может — stdout GUI-процесса без консоли уходит в никуда
 	agent.AppendPreviewLog(trayDir, "снимок "+mode+" запрошен в "+out)
-	// флаг помечается исполненным: лоток под обычным пользователем не удаляет
-	// файл службы в ProgramData (проверено: флаг оставался, и меню открывался
-	// каждые 10 с). Запись лотку доступна, и «done» читается как снимок,
-	// который уже снят
-	_ = os.WriteFile(flag, []byte(agent.PreviewFlagText("done", "")), 0644)
 	if mode == "menu" {
 		// меню рисует система; окно с WS_VISIBLE наш процесс создать не может,
 		// поэтому меню — основной путь снимка
@@ -423,19 +439,39 @@ func checkPreviewFlag() {
 	} else {
 		agent.AppendPreviewLog(trayDir, "снимок записан в "+out)
 	}
-	os.Remove(flag)
+	// отметка пишется после снимка: лоток создаёт свои файлы в ProgramData,
+	// и по ней следующий таймер этот флаг уже не исполняет
+	if werr := os.WriteFile(agent.PreviewDonePath(trayDir),
+		[]byte(agent.ParsePreviewNonce(string(data))), 0644); werr != nil {
+		agent.AppendPreviewLog(trayDir, "отметка не записана: "+werr.Error())
+	}
 }
 
 // showMenu: меню лотка. Верхняя строка — сводка (код, версия, состояние), она
 // отключена: выбрать её нельзя, и она видна без наведения. Ниже — действия.
 // Возвращает выбранную строку: tpmRetup заставляет TrackPopupMenu ответить
 // номером строки.
+// menuOwner: окно, которому система присылает сообщения меню
+func menuOwner() uintptr {
+	if menuWnd != 0 {
+		return menuWnd
+	}
+	return trayWnd
+}
+
 func showMenu(hwnd uintptr) uintptr {
+	pt := point{}
+	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	return showMenuAt(hwnd, pt.x, pt.y)
+}
+
+// showMenuAt: меню ставится в явные координаты. Путь через позицию курсора
+// двигал мышь человека (SetCursorPos), и на живой машине это заметно: меню
+// снимается в углу экрана, курсор не трогается
+func showMenuAt(hwnd uintptr, x, y int32) uintptr {
 	if trayDeps != nil {
 		trayDeps.Log("лоток: меню открывается")
 	}
-	pt := point{}
-	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
 	hMenu, _, _ := procCreatePopupMenu.Call()
 	if hMenu == 0 {
 		return 0
@@ -476,7 +512,7 @@ func showMenu(hwnd uintptr) uintptr {
 	// лоток из окна только для сообщений: без foreground меню появляется и
 	// закрывается само, кликабельности нет
 	procSetForegroundWindow.Call(hwnd)
-	item, _, _ := procTrackPopupMenu.Call(hMenu, tpmRightBtn|tpmRetup, uintptr(pt.x), uintptr(pt.y), 0, hwnd, 0)
+	item, _, _ := procTrackPopupMenu.Call(hMenu, tpmRightBtn|tpmRetup, uintptr(x), uintptr(y), 0, hwnd, 0)
 	procKillTimer.Call(hwnd, uintptr(captureTimerID))
 	procDestroyMenu.Call(hMenu)
 	if trayDeps != nil {

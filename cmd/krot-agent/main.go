@@ -133,8 +133,11 @@ func run(args []string) int {
 		if len(rest) > 0 {
 			out = rest[0]
 		}
+		// номер запроса: лоток исполняет один номер один раз, и повторный
+		// запрос того же текста тоже исполняется
+		nonce := fmt.Sprint(time.Now().UnixNano())
 		if err := os.WriteFile(agent.PreviewFlagPath(dir),
-			[]byte(agent.PreviewFlagText(mode, out)), 0644); err != nil {
+			[]byte(agent.PreviewFlagRun(mode, out, nonce)), 0644); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
