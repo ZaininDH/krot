@@ -523,6 +523,11 @@ func showMenuAt(hwnd uintptr, x, y int32) uintptr {
 	// лоток из окна только для сообщений: без foreground меню появляется и
 	// закрывается само, кликабельности нет
 	procSetForegroundWindow.Call(hwnd)
+	// WM_NULL владельцу: без него меню закрывается сразу после показа. Right-
+	// click, который открыл меню, уходит в TrackPopupMenu как «клик вне
+	// меню», и меню кладется, не успев отрисоваться (проверено на живом
+	// клике: «меню открывается» → «выбрано 0», всплытие на миллисекунду)
+	procPostMessageW.Call(hwnd, 0, 0, 0)
 	item, _, _ := procTrackPopupMenu.Call(hMenu, tpmRightBtn|tpmRetup, uintptr(x), uintptr(y), 0, hwnd, 0)
 	procKillTimer.Call(hwnd, uintptr(captureTimerID))
 	procDestroyMenu.Call(hMenu)
