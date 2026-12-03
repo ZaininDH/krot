@@ -18,9 +18,12 @@ const IconSize = 16
 
 // Акцент панели (тёмная база + фиолетовый) перенесён в значок: тот же сигнал,
 // что и в интерфейсе.
+// Акцент панели (нейтральная серая база, приглушённый стальной) перенесён в
+// значок: тот же сигнал, что в интерфейсе. Насыщенный фиолетовый оператор
+// назвал слишком ярким.
 var (
-	iconPurple = color.RGBA{155, 114, 244, 255}
-	iconLight  = color.RGBA{203, 178, 255, 255}
+	iconAccent = color.RGBA{111, 143, 196, 255}
+	iconLight  = color.RGBA{169, 186, 214, 255}
 	iconClear  = color.RGBA{0, 0, 0, 0}
 )
 
@@ -35,7 +38,7 @@ func Glyph() image.Image {
 			r2 := dx*dx + dy*dy
 			switch {
 			case r2 >= 25 && r2 <= 36:
-				img.Set(x, y, iconPurple) // кольцо
+				img.Set(x, y, iconAccent) // кольцо
 			case r2 <= 4:
 				img.Set(x, y, iconLight) // точка
 			default:

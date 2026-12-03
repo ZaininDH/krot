@@ -108,7 +108,7 @@ export function Events() {
                       <td>
                         <Badge
                           text={eventWord(e.type)}
-                          muted={!["hardware_changed", "machine_left_office", "block", "credential_revoked", "approve"].includes(e.type)}
+                          accent={["hardware_changed", "machine_left_office", "block", "credential_revoked", "approve"].includes(e.type)}
                         />
                       </td>
                       <td className="code">

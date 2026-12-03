@@ -8,15 +8,15 @@ import { Events } from "./views/events";
 import { Registry } from "./views/registry";
 import { Users } from "./views/users";
 import { Config } from "./views/config";
-import { Card, Skeleton } from "./ui";
+import { Skeleton } from "./ui";
 
 const NAV = [
-  ["devices", "машины"],
-  ["events", "журнал"],
-  ["registry", "справочники"],
-  ["users", "пользователи"],
-  ["config", "конфигурация"],
-  ["export", "выгрузка"],
+  ["devices", "Машины"],
+  ["events", "Журнал"],
+  ["registry", "Справочники"],
+  ["users", "Доступ"],
+  ["config", "Конфигурация"],
+  ["export", "Выгрузка"],
 ];
 
 function parseHash(): [string, string] {
@@ -64,32 +64,34 @@ export function App() {
 
   return (
     <div className="shell">
-      <header className="top">
+      <nav className="sidebar" aria-label="разделы">
         <div className="wordmark">
           kr<span>ot</span>
         </div>
-        <nav className="nav" aria-label="разделы">
+        <div className="side-links">
           {NAV.map(([v, label]) => (
-            <a key={v} href={"#/" + v} aria-current={view === v ? "page" : undefined}>
+            <a key={v} className="side-link" href={"#/" + v} aria-current={view === v ? "page" : undefined}>
               {label}
             </a>
           ))}
-        </nav>
-        <div className="who">
+        </div>
+        <div className="side-foot">
           <b>{session.login}</b>
           <span className="chip">{session.role === "operator" ? "оператор" : "наблюдатель"}</span>
           <button onClick={logout}>выйти</button>
         </div>
-      </header>
-      <main>
-        {view === "devices" ? <Devices /> : null}
-        {view === "device" ? <DeviceDetail code={arg} session={session} /> : null}
-        {view === "events" ? <Events /> : null}
-        {view === "registry" ? <Registry session={session} /> : null}
-        {view === "users" ? <Users session={session} /> : null}
-        {view === "config" ? <Config session={session} /> : null}
-        {view === "export" ? <Export /> : null}
-      </main>
+      </nav>
+      <div className="content">
+        <main>
+          {view === "devices" ? <Devices /> : null}
+          {view === "device" ? <DeviceDetail code={arg} session={session} /> : null}
+          {view === "events" ? <Events /> : null}
+          {view === "registry" ? <Registry session={session} /> : null}
+          {view === "users" ? <Users session={session} /> : null}
+          {view === "config" ? <Config session={session} /> : null}
+          {view === "export" ? <Export /> : null}
+        </main>
+      </div>
     </div>
   );
 }
@@ -97,12 +99,22 @@ export function App() {
 // Выгрузка CSV — ссылкой, не запросом fetch: файл сохраняет браузер.
 function Export() {
   return (
-    <Card title="Выгрузка" hint="CSV со всеми машинами, полями и железом; кодировка UTF-8">
-      <div className="actions">
-        <a className="btn primary" href="/api/v1/export.csv">
-          скачать CSV
-        </a>
-      </div>
-    </Card>
+    <>
+      <div className="page-title">Выгрузка</div>
+      <div className="page-sub">CSV со всеми машинами, полями и железом; кодировка UTF-8</div>
+      <section className="card">
+        <div className="row">
+          <div>
+            <div className="name">Выгрузка машин</div>
+            <div className="desc">поля, железо и состояния всех записей</div>
+          </div>
+          <div className="ctl">
+            <a className="btn primary" href="/api/v1/export.csv">
+              скачать CSV
+            </a>
+          </div>
+        </div>
+      </section>
+    </>
   );
 }

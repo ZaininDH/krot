@@ -1,25 +1,32 @@
 import type { ReactNode } from "react";
 import { ApiError } from "./api";
 
-// Карточка-секция: заголовок по-русски, подписи и значения внутри.
+// Карточка: заголовок, подсказка, ряды с линейками.
 export function Card(props: { title: string; hint?: string; children: ReactNode }) {
   return (
     <section className="card">
       <h2>{props.title}</h2>
-      {props.hint ? <div className="hint" style={{ marginBottom: 10 }}>{props.hint}</div> : null}
+      {props.hint ? <div className="hint">{props.hint}</div> : null}
       {props.children}
     </section>
   );
 }
 
-// Группа внутри карточки (память, планки,slots) — отдельный подзаголовок.
-export function Group(props: { title: string; children: ReactNode }) {
+// Row: слева название и описание, справа контрол или значение.
+export function Row(props: { name: string; desc?: string; children: ReactNode; stack?: boolean }) {
   return (
-    <div className="group">
-      <h3>{props.title}</h3>
-      {props.children}
+    <div className={"row" + (props.stack ? " stack" : "")}>
+      <div>
+        <div className="name">{props.name}</div>
+        {props.desc ? <div className="desc">{props.desc}</div> : null}
+      </div>
+      <div className="ctl">{props.children}</div>
     </div>
   );
+}
+
+export function GroupTitle(props: { text: string }) {
+  return <div className="group-title">{props.text}</div>;
 }
 
 export function KV(props: { k: string; v: ReactNode }) {
@@ -36,7 +43,7 @@ export function KVGrid(props: { children: ReactNode }) {
   return <div className="kv">{props.children}</div>;
 }
 
-// Плитка сводки: подпись, значение, уточнение и полоса занятого места.
+// Плитка сводки: подпись, значение, уточнение, полоса занятого места.
 export function Tile(props: { k: string; v: ReactNode; sub?: ReactNode; pct?: number }) {
   return (
     <div className="tile">
@@ -49,18 +56,17 @@ export function Tile(props: { k: string; v: ReactNode; sub?: ReactNode; pct?: nu
 }
 
 // Полоса: занятое место. Порог меняет цвет (много занято → предупреждающий,
-// почти весь диск → тревожный), ноль — зелёный: место есть.
+// почти весь диск → тревожный).
 export function Bar(props: { pct: number }) {
   const p = Math.max(0, Math.min(100, props.pct));
   const cls = p >= 90 ? "bar crit" : p >= 75 ? "bar hot" : "bar";
   return (
     <div className={cls} role="img" aria-label={"занято " + p + "%"}>
-      <div className={"fill" + (p === 0 ? " zero" : "")} style={{ width: p + "%" }} />
+      <div className="fill" style={{ width: p + "%" }} />
     </div>
   );
 }
 
-// Полоса с подписью: сколько занято и сколько всего.
 export function Usage(props: { used: string; total: string; pct: number }) {
   return (
     <>
@@ -72,7 +78,7 @@ export function Usage(props: { used: string; total: string; pct: number }) {
   );
 }
 
-// Статус: цвет только как сигнал, текст читается без цвета (spec §6).
+// Статус: цвет только как сигнал, слово читается без цвета (spec §6).
 const WORDS: Record<string, string> = {
   active: "одобрено",
   pending: "ожидает одобрения",
@@ -91,8 +97,8 @@ export function Chip(props: { state: string; text?: string; title?: string }) {
   );
 }
 
-export function Badge(props: { text: string; muted?: boolean }) {
-  return <span className={"badge" + (props.muted ? " muted" : "")}>{props.text}</span>;
+export function Badge(props: { text: string; accent?: boolean }) {
+  return <span className={"badge" + (props.accent ? " accent" : "")}>{props.text}</span>;
 }
 
 export function Skeleton(props: { rows?: number }) {

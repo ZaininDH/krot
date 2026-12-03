@@ -17,7 +17,7 @@ func TestGlyphIsTransparentWithVisibleRing(t *testing.T) {
 	if r, g, b, a := img.At(c-6, c).RGBA(); a>>8 != 255 {
 		t.Fatalf("кольцо слева от центра отсутствует: a=%d", a>>8)
 	} else if !(b > r && b > g) {
-		t.Fatalf("кольцо не фиолетовое: r=%d g=%d b=%d", r>>8, g>>8, b>>8)
+		t.Fatalf("кольцо не акцентное (синеватое): r=%d g=%d b=%d", r>>8, g>>8, b>>8)
 	}
 	if r, g, b, _ := img.At(c, c).RGBA(); r < 190 || g < 150 || b < 200 {
 		t.Fatalf("точка не светлая: r=%d g=%d b=%d", r>>8, g>>8, b>>8)
