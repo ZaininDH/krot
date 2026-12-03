@@ -72,3 +72,10 @@
     ушёл как подвыражение с командой `spec`. Инсталлятор переписан ASCII-only
     без BOM; e2e проверяет отсутствие BOM, первый символ `#`, отсутствие
     не-ASCII, проверку прав, печать `install.log` и `status.json`.
+
+43. Инсталлятор не вызывает методы у nullable-значений: проверка канала и
+    ассета идёт через `-not $chan`, `-not $asset`, `-not $asset.url`,
+    `-not $asset.sha256`, загрузка обёрнута в try/catch, `Get-Service` с
+    `-SilentlyContinue` (службы может ещё не быть). Проверка прав убрана из
+    PowerShell (она и давала «null-valued expression»): права проверяет агент
+    через shell32 `IsUserAnAdmin` и пишет причину в `install.log`.

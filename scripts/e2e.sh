@@ -203,9 +203,10 @@ fi
 [[ $(head -c 1 "$ps") == "#" ]]
 nonascii=$(tr -cd '\200-\377' < "$ps" | wc -c)
 [[ "$nonascii" == 0 ]] || { echo "не-ASCII в инсталляторе"; exit 1; }
-grep -q 'WindowsBuiltInRole' "$ps"   # проверка прав до скачивания
+grep -q 'IsUserAnAdmin' cmd/krot-agent/main_windows.go   # права проверяет агент
 grep -q 'install.log' "$ps"          # журнал установки печатается
 grep -q 'status.json' "$ps"
 grep -q 'sha256' "$ps"
+grep -q 'SilentlyContinue' "$ps"     # службы может ещё не быть
 
 echo "E2E: пройдено"
