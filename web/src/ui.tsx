@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import { Badge as ShBadge } from "./components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible";
 import { Skeleton } from "./components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
 import { cn } from "./lib/utils";
@@ -19,6 +21,44 @@ export function PanelCard(props: { title: string; hint?: string; children: React
         {props.children}
       </CardContent>
     </Card>
+  );
+}
+
+// Блок карточки, который сворачивается: заголовок — кнопка с aria-expanded,
+// содержимое прячется. Состояние живёт в детали машины и запоминается
+// (krot.sections), порядок блоков задаётся id.
+export function Section(props: {
+  id: string;
+  title: string;
+  hint?: string;
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <Collapsible open={props.open} onOpenChange={props.onOpenChange} className="mb-6">
+      <Card>
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            aria-label={(props.open ? "свернуть: " : "развернуть: ") + props.title}
+            className="group flex w-full items-center justify-between gap-4 rounded-lg px-6 py-5 text-left transition-colors hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <span className="min-w-0">
+              <span className="fs-m font-semibold">{props.title}</span>
+              {props.hint ? <span className="mt-1 block fs-xs text-muted-foreground">{props.hint}</span> : null}
+            </span>
+            <ChevronRight
+              aria-hidden="true"
+              className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90"
+            />
+          </button>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <CardContent className="px-6 pb-6">{props.children}</CardContent>
+        </CollapsibleContent>
+      </Card>
+    </Collapsible>
   );
 }
 

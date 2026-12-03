@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, ago, fmtStamp, ApiError } from "../api";
-import { Badge, Chip, Empty, EnumSelect, ErrNote, GroupTitle, PanelCard, Row, SkeletonRows, Tile, Usage } from "../ui";
+import { Badge, Chip, Empty, EnumSelect, ErrNote, GroupTitle, Row, Section, SkeletonRows, Tile, Usage } from "../ui";
 import { eventWord, moduleWord, pct, payloadText, size, uptime } from "../format";
 import {
   type DetailResp,
@@ -24,6 +24,37 @@ type Session = { login: string; role: string };
 
 // NOTABLE: события, которые нужно видеть сразу. Рутинные приглушены.
 const NOTABLE = ["hardware_changed", "machine_left_office", "block", "credential_revoked", "approve"];
+
+// Сворачиваемые блоки карточки; порядок совпадает с порядком на странице.
+// Свернутые блоки запоминаются: оператор наводит порядок один раз, а не
+// после каждого перехода.
+const SECTIONS = [
+  "machine",
+  "system",
+  "cpu",
+  "memory",
+  "disks",
+  "gpu",
+  "network",
+  "monitors",
+  "users",
+  "board",
+  "rustdesk",
+  "fields",
+  "location",
+  "snapshots",
+  "events",
+];
+const SECTION_KEY = "krot.sections";
+
+function loadSections(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(SECTION_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
 
 // Значение поля пишет только оператор; агентные поля сюда не попадают (spec §18).
 function FieldControl(props: {
@@ -286,6 +317,21 @@ export function DeviceDetail(props: { code: string; session: Session }) {
   const [reason, setReason] = useState("");
   const [linkCode, setLinkCode] = useState("");
   const [revoke, setRevoke] = useState(false);
+  const [open, setOpen] = useState<Record<string, boolean>>(loadSections);
+
+  const sec = (id: string) => open[id] !== false;
+  function toggle(id: string, v: boolean) {
+    const next = { ...open, [id]: v };
+    setOpen(next);
+    localStorage.setItem(SECTION_KEY, JSON.stringify(next));
+  }
+  function collapseAll(v: boolean) {
+    const next: Record<string, boolean> = {};
+    for (const id of SECTIONS) next[id] = v;
+    setOpen(next);
+    localStorage.setItem(SECTION_KEY, JSON.stringify(next));
+  }
+  const head = (id: string) => (v: boolean) => toggle(id, v);
 
   const load = useCallback(async () => {
     setState("loading");
@@ -367,7 +413,15 @@ export function DeviceDetail(props: { code: string; session: Session }) {
         <span className="fs-xl font-semibold font-mono text-link-code">{dev.code}</span>
         <span className="fs-m text-muted-foreground">{dev.hostname || "имя не прислано"}</span>
       </div>
-      <div className="fs-xs text-muted-foreground mt-1 mb-6">последний репорт {ago(dev.last_report_at)}</div>
+      <div className="fs-xs text-muted-foreground mt-1 mb-2 flex flex-wrap items-center gap-3">
+        <span>последний репорт {ago(dev.last_report_at)}</span>
+        <Button variant="outline" size="sm" onClick={() => collapseAll(false)}>
+          свернуть всё
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => collapseAll(true)}>
+          развернуть всё
+        </Button>
+      </div>
 
       <div className="grid gap-3 mb-6 grid-cols-[repeat(auto-fit,minmax(180px,1fr))]">
         <Tile
@@ -400,7 +454,7 @@ export function DeviceDetail(props: { code: string; session: Session }) {
         <Tile k="Последний репорт" v={ago(dev.last_report_at)} sub={dev.last_report_at ? fmtStamp(dev.last_report_at) : "репортов не было"} />
       </div>
 
-      <PanelCard title="Машина">
+      <Section id="machine" title="Машина" open={sec("machine")} onOpenChange={head("machine")}>
         <Row name="Состояние">
           <div className="flex flex-wrap items-center gap-4">
             {dev.state === "blocked" && dev.block_reason ? (
@@ -460,10 +514,10 @@ export function DeviceDetail(props: { code: string; session: Session }) {
             </div>
           </Row>
         ) : null}
-      </PanelCard>
+      </Section>
 
       {hw.base ? (
-        <PanelCard title="Система">
+        <Section id="system" title="Система" open={sec("system")} onOpenChange={head("system")}>
           <Row name="Имя машины">
             <span className="fs-s">{hw.base.hostname}</span>
           </Row>
@@ -485,15 +539,15 @@ export function DeviceDetail(props: { code: string; session: Session }) {
           <Row name="Консольный пользователь">
             <span className="fs-s">{hw.base.console_user}</span>
           </Row>
-        </PanelCard>
+        </Section>
       ) : (
-        <PanelCard title="Система">
+        <Section id="system" title="Система" open={sec("system")} onOpenChange={head("system")}>
           <Missing module="base" />
-        </PanelCard>
+        </Section>
       )}
 
       {cpu ? (
-        <PanelCard title="Процессор">
+        <Section id="cpu" title="Процессор" open={sec("cpu")} onOpenChange={head("cpu")}>
           <Row name={cpu.name}>
             <span className="fs-s font-mono whitespace-nowrap">{cpu.speed_mhz} МГц</span>
           </Row>
@@ -502,15 +556,15 @@ export function DeviceDetail(props: { code: string; session: Session }) {
               {cpu.cores} / {cpu.logical}
             </span>
           </Row>
-        </PanelCard>
+        </Section>
       ) : (
-        <PanelCard title="Процессор">
+        <Section id="cpu" title="Процессор" open={sec("cpu")} onOpenChange={head("cpu")}>
           <Missing module="cpu" />
-        </PanelCard>
+        </Section>
       )}
 
       {mem ? (
-        <PanelCard title="Память">
+        <Section id="memory" title="Память" open={sec("memory")} onOpenChange={head("memory")}>
           <Row name="Всего и занято">
             <div className="w-[240px]">
               <Usage used={size(mem.used_mb)} total={size(mem.total_mb)} pct={pct(mem.used_mb, mem.total_mb)} />
@@ -528,71 +582,71 @@ export function DeviceDetail(props: { code: string; session: Session }) {
               {null}
             </Row>
           )}
-        </PanelCard>
+        </Section>
       ) : (
-        <PanelCard title="Память">
+        <Section id="memory" title="Память" open={sec("memory")} onOpenChange={head("memory")}>
           <Missing module="memory" />
-        </PanelCard>
+        </Section>
       )}
 
       {disks.length > 0 ? (
-        <PanelCard title="Накопители">
+        <Section id="disks" title="Накопители" open={sec("disks")} onOpenChange={head("disks")}>
           {disks.map((d, i) => (
             <DiskRow key={d.serial + i} d={d} />
           ))}
-        </PanelCard>
+        </Section>
       ) : (
-        <PanelCard title="Накопители">
+        <Section id="disks" title="Накопители" open={sec("disks")} onOpenChange={head("disks")}>
           <Missing module="disks" />
-        </PanelCard>
+        </Section>
       )}
 
       {hw.gpu && hw.gpu.length > 0 ? (
-        <PanelCard title="Видеокарты">
+        <Section id="gpu" title="Видеокарты" open={sec("gpu")} onOpenChange={head("gpu")}>
           {hw.gpu.map((g, i) => (
             <Row key={g.name + i} name={g.name} desc={"видеопамять " + size(g.vram_mb) + (g.driver_version ? " · драйвер " + g.driver_version : "")}>
               {null}
             </Row>
           ))}
-        </PanelCard>
+        </Section>
       ) : (
-        <PanelCard title="Видеокарты">
+        <Section id="gpu" title="Видеокарты" open={sec("gpu")} onOpenChange={head("gpu")}>
           <Missing module="gpu" />
-        </PanelCard>
+        </Section>
       )}
 
       {hw.network && hw.network.length > 0 ? (
-        <PanelCard title="Сеть">
+        <Section id="network" title="Сеть" open={sec("network")} onOpenChange={head("network")}>
           <NetworkTable list={hw.network} />
-        </PanelCard>
+        </Section>
       ) : (
-        <PanelCard title="Сеть">
+        <Section id="network" title="Сеть" open={sec("network")} onOpenChange={head("network")}>
           <Missing module="network" />
-        </PanelCard>
+        </Section>
       )}
 
       {hw.monitors && hw.monitors.length > 0 ? (
-        <PanelCard title="Мониторы">
+        <Section id="monitors" title="Мониторы" open={sec("monitors")} onOpenChange={head("monitors")}>
           <MonitorsTable list={hw.monitors} />
-        </PanelCard>
+        </Section>
       ) : (
-        <PanelCard title="Мониторы">
+        <Section id="monitors" title="Мониторы" open={sec("monitors")} onOpenChange={head("monitors")}>
           <Missing module="monitors" />
-        </PanelCard>
+        </Section>
       )}
 
       {hw.users && hw.users.length > 0 ? (
-        <PanelCard title="Пользователи Windows">
+        <Section id="users" title="Пользователи Windows" open={sec("users")} onOpenChange={head("users")}>
           <UsersTable list={hw.users} />
-        </PanelCard>
+        </Section>
       ) : (
-        <PanelCard title="Пользователи Windows">
+        <Section id="users" title="Пользователи Windows" open={sec("users")} onOpenChange={head("users")}>
           <Missing module="users" />
-        </PanelCard>
+        </Section>
       )}
 
       {hw.board || hw.bios ? (
-        <PanelCard title="Плата и BIOS">
+        <Section id="board" title="Плата и BIOS" open={sec("board")} onOpenChange={head("board")}>
           {hw.board ? (
             <>
               <Row name="Плата" desc={hw.board.product}>
@@ -620,10 +674,10 @@ export function DeviceDetail(props: { code: string; session: Session }) {
           ) : (
             <Missing module="bios" />
           )}
-        </PanelCard>
+        </Section>
       ) : null}
 
-      <PanelCard title="Удалённый доступ (RustDesk)">
+      <Section id="rustdesk" title="Удалённый доступ (RustDesk)" open={sec("rustdesk")} onOpenChange={head("rustdesk")}>
         {hw.rustdesk ? (
           <>
             <Row name="ID">
@@ -639,9 +693,9 @@ export function DeviceDetail(props: { code: string; session: Session }) {
         ) : (
           <Missing module="rustdesk" />
         )}
-      </PanelCard>
+      </Section>
 
-      <PanelCard title="Учёт" hint="поля заполняет оператор; агент их не трогает">
+      <Section id="fields" title="Учёт" hint="поля заполняет оператор; агент их не трогает" open={sec("fields")} onOpenChange={head("fields")}>
         {!defs || defs.length === 0 ? (
           <Empty text="полей нет" hint="определения создаются в справочниках" />
         ) : (
@@ -657,9 +711,9 @@ export function DeviceDetail(props: { code: string; session: Session }) {
             />
           ))
         )}
-      </PanelCard>
+      </Section>
 
-      <PanelCard title="Местоположение и связь">
+      <Section id="location" title="Местоположение и связь" open={sec("location")} onOpenChange={head("location")}>
         <Row name="Наблюдаемый ip" desc="агент прислает ip, с которого шёл репорт">
           <span className="fs-s font-mono">{dev.seen_public_ip || "—"}</span>
         </Row>
@@ -693,9 +747,9 @@ export function DeviceDetail(props: { code: string; session: Session }) {
             </form>
           </Row>
         ) : null}
-      </PanelCard>
+      </Section>
 
-      <PanelCard title="Снимки" hint="каждый репорт хранится отдельным снимком; повтор одного и того же тела не заводится">
+      <Section id="snapshots" title="Снимки" hint="каждый репорт хранится отдельным снимком; повтор одного и того же тела не заводится" open={sec("snapshots")} onOpenChange={head("snapshots")}>
         {!data.snapshots || data.snapshots.length === 0 ? (
           <Empty text="снимков нет" />
         ) : (
@@ -723,9 +777,9 @@ export function DeviceDetail(props: { code: string; session: Session }) {
         {data.first_snapshot_at ? (
           <div className="fs-xs text-muted-foreground pt-3">первый снимок: {fmtStamp(data.first_snapshot_at)}</div>
         ) : null}
-      </PanelCard>
+      </Section>
 
-      <PanelCard title="Журнал машины">
+      <Section id="events" title="Журнал машины" open={sec("events")} onOpenChange={head("events")}>
         {!events || events.length === 0 ? (
           <Empty text="событий по машине нет" />
         ) : (
@@ -752,7 +806,7 @@ export function DeviceDetail(props: { code: string; session: Session }) {
             </TableBody>
           </Table>
         )}
-      </PanelCard>
+      </Section>
 
       {/* отзыв credential: отдельный подтверждающий диалог, не confirm() */}
       <AlertDialog open={revoke} onOpenChange={setRevoke}>
