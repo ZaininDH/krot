@@ -53,6 +53,14 @@ func staleTrayPIDs(exePath string) []uint32 {
 	var e windows.ProcessEntry32
 	e.Size = uint32(unsafe.Sizeof(e))
 	var pids []uint32
+	seen := map[uint32]bool{}
+	add := func(pid uint32) {
+		if pid == 0 || pid == me || seen[pid] {
+			return
+		}
+		seen[pid] = true
+		pids = append(pids, pid)
+	}
 	for err := windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
 		if e.ProcessID == me {
 			continue
@@ -63,7 +71,7 @@ func staleTrayPIDs(exePath string) []uint32 {
 		}
 		p := procImageName(e.ProcessID)
 		if p == want || p == want+".old" || krotPath(p) {
-			pids = append(pids, e.ProcessID)
+			add(e.ProcessID)
 		}
 	}
 	// pid, который лоток записал: тот же критерий по образу процесса
@@ -73,7 +81,7 @@ func staleTrayPIDs(exePath string) []uint32 {
 		if windows.ProcessIdToSessionId(pid, &sess) == nil && sess != 0 && pid != me {
 			p := procImageName(pid)
 			if p == want || p == want+".old" || krotPath(p) {
-				pids = append(pids, pid)
+				add(pid)
 			}
 		}
 	}

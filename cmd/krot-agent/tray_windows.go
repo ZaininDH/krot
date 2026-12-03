@@ -357,6 +357,10 @@ func checkPreviewFlag() {
 	if trayDeps != nil {
 		trayDeps.Log("лоток: снимок " + mode + " запрошен в " + out)
 	}
+	// журнал снимка пишется в отдельный файл: лог лотка идёт через handle,
+	// который передал запускающий, и лоток, поднятый автозапуском (HKLM Run),
+	// писать в него не может — stdout GUI-процесса без консоли уходит в никуда
+	agent.AppendPreviewLog(trayDir, "снимок "+mode+" запрошен в "+out)
 	if mode == "menu" {
 		// меню рисует система; окно с WS_VISIBLE наш процесс создать не может,
 		// поэтому меню — основной путь снимка
@@ -370,6 +374,11 @@ func checkPreviewFlag() {
 		} else {
 			trayDeps.Log("лоток: снимок записан в " + out)
 		}
+	}
+	if err != nil {
+		agent.AppendPreviewLog(trayDir, "снимок не удался: "+err.Error())
+	} else {
+		agent.AppendPreviewLog(trayDir, "снимок записан в "+out)
 	}
 	os.Remove(flag)
 }
