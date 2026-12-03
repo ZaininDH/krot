@@ -51,3 +51,9 @@ func platformLaunchPreview(dir, out string) int {
 
 // platformWinTest: диагностика окна лотка есть только на Windows
 func platformWinTest(dir string) {}
+
+// platformTrayProbe: лоток есть только на Windows
+func platformTrayProbe() []string { return nil }
+
+// platformTrayKill: лоток есть только на Windows
+func platformTrayKill() int { return 0 }

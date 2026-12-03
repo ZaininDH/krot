@@ -375,3 +375,28 @@ func removeAutostart() error {
 func platformWinTest(dir string) {
 	popupSelfTest(dir)
 }
+
+// platformTrayProbe: процессы лотка в интерактивном сеансе. Списки процессов
+// (Get-Process, CIM, tasklist) лоток не показывают — на живой машине в списке
+// только служба, а журнал лотка пишется. Список берётся Toolhelp32 по образу
+// процесса: он ищет занятый бинарник при самообновлении, тем же способом
+func platformTrayProbe() []string {
+	dst := agent.ExePath(agent.DefaultExeDir())
+	var out []string
+	for _, pid := range staleTrayPIDs(dst) {
+		var sess uint32
+		windows.ProcessIdToSessionId(pid, &sess)
+		out = append(out, "лоток: pid "+fmt.Sprint(pid)+" сеанс "+fmt.Sprint(sess))
+	}
+	return out
+}
+
+// platformTrayKill: снять лоток, запущенный из установленного бинарника.
+// Лоток, который не выходит по флагу (прежняя версия агента), держит образ
+// файла и не пускает новый лоток: мьютекс сеанса занят
+func platformTrayKill() int {
+	dst := agent.ExePath(agent.DefaultExeDir())
+	pids := staleTrayPIDs(dst)
+	killStaleTray(dst)
+	return len(pids)
+}
