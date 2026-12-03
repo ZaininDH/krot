@@ -43,6 +43,29 @@ docker run --rm -v /opt/krot/data:/data --env-file /root/.secrets/krot/container
 Пароль первого аккаунта записан в `/root/.secrets/krot/panel_admin` (600).
 Пароль меняется командой `admin passwd`, аккаунт не пересоздаётся.
 
+## Postgres
+
+База поднимается второй реализацией того же кода: DSN задаёт `KROT_DSN`,
+диалект берётся из префикса (`postgres://` → postgres), `KROT_DIALECT` нужен
+только для нестандартного префикса. Ключи, секрет сессий и гео-файл всегда
+лежат в `KROT_DATA` — они в базу не переезжают.
+
+```
+KROT_DATA=/opt/krot/data krot migrate-db /opt/krot/data/krot.db \
+  'postgres://user:pw@host:5432/krot?sslmode=disable'
+KROT_DATA=/opt/krot/data KROT_DSN='postgres://…' krot serve --port 8010 --panel web/dist
+```
+
+Переход на Postgres не трогает агентов: endpoint и credential остаются.
+Импорт задаёт id вручную, поэтому после него последовательности заводятся за
+максимум импортированных id (`syncSequences`) — иначе первая запись новым рядом
+даёт `duplicate key`. Тест перехода живёт в `internal/store` и требует
+одноразовую базу:
+
+```
+KROT_TEST_PG_DSN='postgres://…' go test -run TestPostgresImportThenInsert ./internal/store
+```
+
 ## Резервные копии
 
 `scripts/backup.sh` выгружает базу через `krot export -` в

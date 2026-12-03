@@ -85,12 +85,16 @@ func migrateCmd(args []string) {
 	fmt.Fprintf(os.Stderr, "перенесено из %s в %s\n", args[0], args[1])
 }
 
-func openStoreAt(dsn string) (store.Store, error) {
-	dialect := "sqlite"
+// dialectOf: диалект по префиксу dsn. Путь без префикса — SQLite.
+func dialectOf(dsn string) string {
 	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
-		dialect = "postgres"
+		return "postgres"
 	}
-	return store.Open(dialect, dsn)
+	return "sqlite"
+}
+
+func openStoreAt(dsn string) (store.Store, error) {
+	return store.Open(dialectOf(dsn), dsn)
 }
 
 // keyringPath — корень доверия в data; root.json публикуется в репозиторий.

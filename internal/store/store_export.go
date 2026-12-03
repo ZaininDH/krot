@@ -1,7 +1,9 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 )
 
@@ -325,7 +327,32 @@ func (s *sqlStore) ImportJSON(r io.Reader) error {
 			return err
 		}
 	}
+	// Postgres: import вставляет id вручную, и последовательности остаются на
+	// единице — первая же запись новым рядом (событие логина) даёт duplicate
+	// key. Последовательности заводятся за максимум импортированных id.
+	if s.dialect == "postgres" {
+		if err := syncSequences(tx); err != nil {
+			return err
+		}
+	}
 	// версия схемы не трогается: import не меняет миграции, и повторный запуск
 	// сервера не должен пересоздавать таблицы
 	return tx.Commit()
+}
+
+// idTables: таблицы с суррогатным ключом identity
+var idTables = []string{"device", "snapshot", "field_def", "person", "location",
+	"panel_user", "event", "config_state"}
+
+// syncSequences: setval по каждой identity-таблице. Имена таблиц — константы
+// списка, значение параметра только в setval.
+func syncSequences(tx *sql.Tx) error {
+	for _, t := range idTables {
+		q := "SELECT setval(pg_get_serial_sequence($1, 'id'), " +
+			"coalesce((SELECT max(id) FROM " + t + "), 0) + 1, false)"
+		if _, err := tx.Exec(q, t); err != nil {
+			return fmt.Errorf("%s: %v", t, err)
+		}
+	}
+	return nil
 }

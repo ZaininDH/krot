@@ -206,6 +206,25 @@ MeowPC. При блокере: делаю всё, что от него не за
    (1200+ → «The command line is too long», 11 МБ base64 одним заходом → HTTP 413);
    `powershell -File` под scheduled task требует `-ExecutionPolicy Bypass` (без него
    exit 1 и лога нет); вывод `cmd` — OEM-кодировка, читать побайтно и декодировать.
+ 23. **Отказ по роли — отдельный code.** Запись панели без роли `operator` отвечала
+    `device_pending` (403) — code не про смысл отказа. Добавлен `role_required` (403,
+    «нужна роль operator»); кодов стало одиннадцать, список сверяет тест
+    (`len(Codes) == 11`). Агент code роли не разбирает — code добавлен для панели.
+ 24. **Postgres: `LastInsertId` не поддерживается pgx.** Пять мест store'а (`NewDevice`,
+    `AddFieldDef`, `NewPerson`, `NewLocation`, `NewUser`) возвращали id через
+    `res.LastInsertId()` — на postgres id новых записей был нулём, запись падала с
+    «LastInsertId is not supported by this driver». Общий хелпер `insertID`: sqlite —
+    LastInsertId, postgres — `INSERT … RETURNING id`.
+ 25. **Postgres: импорт задаёт id вручную, последовательности остаются на единице.**
+    Первая же запись новым рядом (событие логина) давала `duplicate key … event_pkey`.
+    `ImportJSON` для postgres обходит identity-таблицы и ставит
+    `setval(pg_get_serial_sequence(t,'id'), max(id)+1, false)`. Имена таблиц — константы
+    списка, параметр только в `setval` (DDL не собирается из строки).
+ 26. **Диалект берётся из префикса DSN.** `KROT_DSN=postgres://…` без `KROT_DIALECT`
+    падало с «unknown dialect ""». `dialectOf` заведён один раз (префикс → postgres,
+    иначе sqlite) и используется и `openStore` (env), и `openStoreAt` (CLI `migrate-db`).
+    Ключи, секрет сессий и гео-файл остаются в `KROT_DATA` — они в базу не переезжают.
+
 
 ## Открытые блокеры
 

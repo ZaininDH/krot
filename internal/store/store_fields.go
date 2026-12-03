@@ -16,16 +16,12 @@ func (s *sqlStore) AddFieldDef(f FieldDef) (FieldDef, error) {
 	if f.Type == "" {
 		return FieldDef{}, fmt.Errorf("field type is required")
 	}
-	res, err := s.exec("INSERT INTO field_def (name, type, options, required, position, visible) "+
+	id, err := s.insertID("INSERT INTO field_def (name, type, options, required, position, visible) "+
 		"VALUES (?,?,?,?,?,?)", f.Name, f.Type, f.Options, b2i(f.Required), f.Position, b2i(f.Visible))
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") || strings.Contains(err.Error(), "duplicate key") {
 			return FieldDef{}, ErrDuplicate
 		}
-		return FieldDef{}, err
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
 		return FieldDef{}, err
 	}
 	f.ID = id
@@ -114,15 +110,16 @@ func (s *sqlStore) NewPerson(p Person) (Person, error) {
 	if p.Name == "" {
 		return Person{}, fmt.Errorf("person name is required")
 	}
-	res, err := s.exec("INSERT INTO person (name, note, remote) VALUES (?,?,?)", p.Name, p.Note, b2i(p.Remote))
+	id, err := s.insertID("INSERT INTO person (name, note, remote) VALUES (?,?,?)",
+		p.Name, p.Note, b2i(p.Remote))
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") || strings.Contains(err.Error(), "duplicate key") {
 			return Person{}, ErrDuplicate
 		}
 		return Person{}, err
 	}
-	p.ID, err = res.LastInsertId()
-	return p, err
+	p.ID = id
+	return p, nil
 }
 
 func (s *sqlStore) ListPeople() ([]Person, error) {
@@ -187,15 +184,15 @@ func (s *sqlStore) NewLocation(l Location) (Location, error) {
 	if l.City == "" || l.Room == "" {
 		return Location{}, fmt.Errorf("city and room are required")
 	}
-	res, err := s.exec("INSERT INTO location (city, room, kind) VALUES (?,?,?)", l.City, l.Room, l.Kind)
+	id, err := s.insertID("INSERT INTO location (city, room, kind) VALUES (?,?,?)", l.City, l.Room, l.Kind)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") || strings.Contains(err.Error(), "duplicate key") {
 			return Location{}, ErrDuplicate
 		}
 		return Location{}, err
 	}
-	l.ID, err = res.LastInsertId()
-	return l, err
+	l.ID = id
+	return l, nil
 }
 
 func (s *sqlStore) ListLocations() ([]Location, error) {
@@ -238,15 +235,15 @@ func (s *sqlStore) DeleteLocation(id int64) error {
 // Пользователи панели. PasswordHash не выходит из базы: export исключает его.
 
 func (s *sqlStore) NewUser(login, hash, role string) (PanelUser, error) {
-	res, err := s.exec("INSERT INTO panel_user (login, password_hash, role) VALUES (?,?,?)", login, hash, role)
+	id, err := s.insertID("INSERT INTO panel_user (login, password_hash, role) VALUES (?,?,?)",
+		login, hash, role)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") || strings.Contains(err.Error(), "duplicate key") {
 			return PanelUser{}, ErrDuplicate
 		}
 		return PanelUser{}, err
 	}
-	id, err := res.LastInsertId()
-	return PanelUser{ID: id, Login: login, Role: role}, err
+	return PanelUser{ID: id, Login: login, Role: role}, nil
 }
 
 func (s *sqlStore) ListUsers() ([]PanelUser, error) {

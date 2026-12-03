@@ -2,8 +2,12 @@ package store
 
 import (
 	"bytes"
+	"database/sql"
+	"os"
 	"strings"
 	"testing"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 func TestExportImportMovesDevicesAndCredentials(t *testing.T) {
@@ -93,5 +97,66 @@ func TestExportImportMovesDevicesAndCredentials(t *testing.T) {
 	n, _ = dst.CountDevices()
 	if n != 1 {
 		t.Fatalf("device count after re-import: %d", n)
+	}
+}
+
+// Postgres: импорт задаёт id вручную, и последовательности надо заводить за
+// максимум. Без setval первая же запись новым рядом даёт duplicate key.
+// Тест живёт только при заданном DSN (нужна поднятая база).
+func TestPostgresImportThenInsert(t *testing.T) {
+	dsn := os.Getenv("KROT_TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("KROT_TEST_PG_DSN не задан")
+	}
+	resetPostgres(t, dsn)
+	src := openTemp(t)
+	dev, err := src.NewDevice(Device{AgentUUID: "u1", Source: "agent", Code: "KR-ABCD", Hostname: "MEOW-PC"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.NewUser("boss", "$2a$10$hash", "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.AppendEvent(Event{Type: "approve", DeviceID: dev.ID, Actor: "boss", At: "2026-12-02T11:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := src.ExportJSON(&buf); err != nil {
+		t.Fatal(err)
+	}
+	dst, err := Open("postgres", dsn)
+	if err != nil {
+		t.Fatalf("postgres: %v", err)
+	}
+	if err := dst.ImportJSON(strings.NewReader(buf.String())); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	// запись после импорта: событие и пользователь идут из sequence
+	if err := dst.AppendEvent(Event{Type: "login", Actor: "boss", At: "2026-12-03T04:00:00Z"}); err != nil {
+		t.Fatalf("event после импорта: %v", err)
+	}
+	u, err := dst.NewUser("viewer", "$2a$10$hash", "viewer")
+	if err != nil {
+		t.Fatalf("user после импорта: %v", err)
+	}
+	if u.ID < 2 {
+		t.Fatalf("sequence не заведена: id %d", u.ID)
+	}
+}
+
+// resetPostgres: schema public пересоздаётся. DSN обязан указывать на
+// одноразовую тестовую базу — она вычищается целиком.
+func resetPostgres(t *testing.T, dsn string) {
+	t.Helper()
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("DROP SCHEMA public CASCADE"); err != nil {
+		t.Fatalf("drop schema: %v", err)
+	}
+	if _, err := db.Exec("CREATE SCHEMA public"); err != nil {
+		t.Fatalf("create schema: %v", err)
 	}
 }

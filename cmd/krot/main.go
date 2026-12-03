@@ -84,11 +84,17 @@ func dataDir() string {
 	return dir
 }
 
+// openStore — база из окружения: KROT_DSN. Диалект берётся из префикса dsn
+// (postgres:// — postgres), KROT_DIALECT задаёт его руками; без DSN — SQLite
+// в dataDir. Ключи, секрет сессий и гео-файл всегда лежат в KROT_DATA.
 func openStore() store.Store {
 	dsn := os.Getenv("KROT_DSN")
-	dialect := os.Getenv("KROT_DIALECT")
 	if dsn == "" {
-		dialect, dsn = "sqlite", filepath.Join(dataDir(), "krot.db")
+		dsn = filepath.Join(dataDir(), "krot.db")
+	}
+	dialect := os.Getenv("KROT_DIALECT")
+	if dialect == "" {
+		dialect = dialectOf(dsn)
 	}
 	st, err := store.Open(dialect, dsn)
 	if err != nil {

@@ -47,6 +47,23 @@ func (s *sqlStore) queryRow(q string, args ...any) *sql.Row {
 	return s.db.QueryRow(rebind(s.dialect, q), args...)
 }
 
+// insertID — вставка ряда и возврат суррогатного ключа. SQLite отвечает
+// LastInsertId; pgx его не поддерживает, там id забирается через RETURNING id.
+func (s *sqlStore) insertID(q string, args ...any) (int64, error) {
+	if s.dialect == "sqlite" {
+		res, err := s.exec(q, args...)
+		if err != nil {
+			return 0, err
+		}
+		return res.LastInsertId()
+	}
+	var id int64
+	if err := s.queryRow(q+" RETURNING id", args...).Scan(&id); err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
 func (s *sqlStore) query(q string, args ...any) (*sql.Rows, error) {
 	return s.db.Query(rebind(s.dialect, q), args...)
 }
@@ -80,7 +97,7 @@ func (s *sqlStore) NewDevice(d Device) (Device, error) {
 	if d.CreatedAt == "" {
 		d.CreatedAt = nowUTC()
 	}
-	res, err := s.exec("INSERT INTO device (agent_uuid, source, state, code, hostname, block_reason, "+
+	id, err := s.insertID("INSERT INTO device (agent_uuid, source, state, code, hostname, block_reason, "+
 		"last_report_at, seen_public_ip, seen_geo, linked_device_id, created_at, approved_at) "+
 		"VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
 		d.AgentUUID, d.Source, d.State, d.Code, d.Hostname, d.BlockReason, d.LastReportAt,
@@ -89,10 +106,6 @@ func (s *sqlStore) NewDevice(d Device) (Device, error) {
 		if strings.Contains(err.Error(), "UNIQUE") || strings.Contains(err.Error(), "duplicate key") {
 			return Device{}, ErrDuplicate
 		}
-		return Device{}, err
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
 		return Device{}, err
 	}
 	return s.queryDevice("SELECT "+deviceCols+" FROM device WHERE id = ?", id)
