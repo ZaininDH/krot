@@ -224,6 +224,12 @@ func trayMain(dir string) int {
 		return 1
 	}
 	d.Log("лоток: значок добавлен, сеанс " + fmt.Sprint(windowsGetCurrentSessionId()))
+	// pid пишется сразу после значка: служба снимает лоток по нему. Путь
+	// запуска лотка службе неизвестен (файл обновления, временный каталог),
+	// и по одному «установленному» пути лоток не находится
+	if err := agent.SaveTrayPID(dir, os.Getpid()); err != nil {
+		d.Log("лоток: pid не записан: " + err.Error())
+	}
 	// версия 4: текст показывается по наведению, а не по клику
 	trayNID.uFlags = 0
 	trayNID.uVersion = version4
@@ -271,6 +277,7 @@ func trayMain(dir string) int {
 	trayMu.Unlock()
 	procShellNotifyIconW.Call(nimDelete, uintptr(unsafe.Pointer(&nid)))
 	procDestroyIcon.Call(trayIconH)
+	agent.ClearTrayPID(dir, os.Getpid())
 	return 0
 }
 

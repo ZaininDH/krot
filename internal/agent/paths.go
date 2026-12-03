@@ -153,6 +153,46 @@ func TrayExitRequested(dir string) bool {
 	return err == nil
 }
 
+// TrayPIDPath: pid процесса лотка. Лоток пишет свой pid при старте. Служба
+// снимает лоток по этому pid: лоток может быть запущен из любого пути
+// (файл обновления, временный каталог, krot-install), и по одному
+// «установленному» пути его не найти — на живой машине лоток сидел в сеансе
+// пользователя из C:\ProgramData\krot\new.exe и
+// C:\ProgramData\krot-install\t13.exe, и снятие по Program Files
+// отвечало «снято лотков: 0»
+func TrayPIDPath(dir string) string { return filepath.Join(dir, "tray.pid") }
+
+// SaveTrayPID: лоток записывает свой pid.
+func SaveTrayPID(dir string, pid int) error {
+	return atomicWrite(TrayPIDPath(dir), []byte(fmt.Sprint(pid) + "\n"))
+}
+
+// LoadTrayPID: pid лотка с диска. Файла нет — false.
+func LoadTrayPID(dir string) (int, bool) {
+	raw, err := os.ReadFile(TrayPIDPath(dir))
+	if err != nil {
+		return 0, false
+	}
+	var pid int
+	if _, err := fmt.Sscanf(strings.TrimSpace(string(raw)), "%d", &pid); err != nil {
+		return 0, false
+	}
+	return pid, pid > 0
+}
+
+// ClearTrayPID: лоток снимает свой pid при выходе. Чужой pid не трогается:
+// новый лоток пишет свой, и снятие старого не должно стирать запись нового
+func ClearTrayPID(dir string, pid int) error {
+	got, ok := LoadTrayPID(dir)
+	if !ok || got != pid {
+		return nil
+	}
+	if err := os.Remove(TrayPIDPath(dir)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 // UpdatePath: флаг «проверь канал сейчас». Лоток не может установить бинарник:
 // запись в Program Files требует административного токента, а лоток живёт под
 // обычным пользователем. Лоток ставит флаг, службу поднимает флаг на проверку.

@@ -9,6 +9,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/ZaininDH/krot/internal/agent"
 	"golang.org/x/sys/windows"
 )
 
@@ -28,9 +29,19 @@ func procImageName(pid uint32) string {
 	return strings.ToLower(windows.UTF16ToString(name[:size]))
 }
 
-// staleTrayPIDs: процессы интерактивного сеанса, запущенные из данного
-// бинарника (или из .old после прежнего обновления). Служба живёт в сеансе 0
-// и себя не трогает.
+// krotPath: путь принадлежит нашему софту (каталог krot, krot-install, имя
+// krot-agent). Ограничение нужно для принудительного снятия: служба под
+// SYSTEM не должна убивать процесс, путь которого пользователь подсунул в
+// файл pid — проверка идёт по образу процесса, а не по содержимому файла
+func krotPath(p string) bool { return strings.Contains(p, "krot") }
+
+// staleTrayPIDs: процессы интерактивного сеанса, которые держат значок. Лоток
+// запускается из любого пути, и по одному «установленному» файлу его не найти:
+// на живой машине лоток сидел в сеансе пользователя из
+// C:\ProgramData\krot\new.exe и C:\ProgramData\krot-install\t13.exe,
+// снятие по Program Files отвечало «снято лотков: 0», и новый лоток не
+// поднимался (мьютекс сеанса занят). Критерий — путь нашего софта; поверх него
+// pid, который лоток записал сам (tray.pid)
 func staleTrayPIDs(exePath string) []uint32 {
 	want := strings.ToLower(exePath)
 	me := uint32(os.Getpid())
@@ -51,8 +62,19 @@ func staleTrayPIDs(exePath string) []uint32 {
 			continue
 		}
 		p := procImageName(e.ProcessID)
-		if p == want || p == want+".old" {
+		if p == want || p == want+".old" || krotPath(p) {
 			pids = append(pids, e.ProcessID)
+		}
+	}
+	// pid, который лоток записал: тот же критерий по образу процесса
+	if code, ok := agent.LoadTrayPID(agent.DefaultDir()); ok {
+		pid := uint32(code)
+		var sess uint32
+		if windows.ProcessIdToSessionId(pid, &sess) == nil && sess != 0 && pid != me {
+			p := procImageName(pid)
+			if p == want || p == want+".old" || krotPath(p) {
+				pids = append(pids, pid)
+			}
 		}
 	}
 	return pids
