@@ -18,8 +18,9 @@ web/dist/*
 !web/dist/assets
 !web/dist/index.html
 
-# собранные бинарники
+# собранные бинарники (корень репозитория: имя `krot-agent` без якоря глотает
+# весь каталог cmd/krot-agent, и новые файлы в нём не попадают в git)
 bin/
 *.exe
-krot-agent
-krot-agent.exe
+/krot-agent
+/krot-agent.exe

@@ -37,3 +37,17 @@ func platformLaunchTray(dir string) int {
 	fmt.Fprintln(os.Stderr, "агент работает на Windows")
 	return 1
 }
+
+// platformPreview: окно лотка рисует только Windows; на Linux хук пустой
+func platformPreview(dir, out string) int {
+	fmt.Fprintln(os.Stderr, "окно лотка есть только на Windows")
+	return 1
+}
+
+func platformLaunchPreview(dir, out string) int {
+	fmt.Fprintln(os.Stderr, "окно лотка есть только на Windows")
+	return 1
+}
+
+// platformWinTest: диагностика окна лотка есть только на Windows
+func platformWinTest(dir string) {}

@@ -371,3 +371,7 @@ func removeAutostart() error {
 	}
 	return nil
 }
+
+func platformWinTest(dir string) {
+	popupSelfTest(dir)
+}

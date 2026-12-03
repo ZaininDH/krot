@@ -4,6 +4,93 @@ package agent
 // который пишет служба. Функции перенесены сюда, потому что лоток — Windows-only
 // код без тестов, а текст читается на любой платформе.
 
+import (
+	"fmt"
+	"time"
+)
+
+// TrayAction — строка действия во всплывающем окне лотка. Key стабилен: по нему
+// лоток узнаёт выбранное действие, текст меняется без правки кода лотка.
+type TrayAction struct {
+	Key   string
+	Label string
+}
+
+// TrayActions: действия лоток показывает в этом порядке; «Выход» последним,
+// он реже нужна и зрительно тише.
+func TrayActions(st *Status) []TrayAction {
+	return []TrayAction{
+		{Key: "update", Label: "Обновить агент"},
+		{Key: "send", Label: "Отправить сейчас"},
+		{Key: "panel", Label: "Открыть панель"},
+		{Key: "exit", Label: "Выход"},
+	}
+}
+
+// TrayPopupCode: код машины — единственное, что оператор читает в лотке.
+func TrayPopupCode(st *Status) string { return st.Code }
+
+// resultWord: отказ сервера словами. Пусто — результат нормальный.
+func resultWord(st *Status) string {
+	switch st.Result {
+	case ResultBlocked:
+		return "машина заблокирована"
+	case ResultRevoked:
+		return "credential отозван"
+	case ResultLimited:
+		return "лимит запросов"
+	case ResultUnknown:
+		return "сервер не знает машину"
+	case ResultError:
+		return st.Reason
+	}
+	return ""
+}
+
+// TrayPopupMeta: сводка под кодом машины: версия, состояние, отказ сервера
+// (если есть), время последнего репорта. Отказ отдельной строкой: причину видно
+// на рабочем столе, без открытия панели.
+func TrayPopupMeta(st *Status, now time.Time) []string {
+	if st.Code == "" {
+		return []string{"регистрация на сервере…"}
+	}
+	lines := []string{}
+	if st.Version != "" {
+		lines = append(lines, "агент "+st.Version)
+	}
+	if w := stateWord(st.State); w != "" {
+		lines = append(lines, w)
+	}
+	if r := resultWord(st); r != "" {
+		lines = append(lines, r)
+	}
+	lines = append(lines, ReportAgo(st, now))
+	return lines
+}
+
+// ReportAgo: последний репорт словами. Точное время оператору не нужно —
+// ему важно, живая ли машина.
+func ReportAgo(st *Status, now time.Time) string {
+	if st.LastReport == "" {
+		return "репорт не приходил"
+	}
+	t, err := time.Parse(time.RFC3339, st.LastReport)
+	if err != nil {
+		return "репорт не приходил"
+	}
+	d := now.Sub(t)
+	if d < 90*time.Second {
+		return "репорт только что"
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("репорт %d мин назад", int(d.Minutes()))
+	}
+	if d < 48*time.Hour {
+		return fmt.Sprintf("репорт %d ч назад", int(d.Hours()))
+	}
+	return fmt.Sprintf("репорт %d д назад", int(d.Hours()/24))
+}
+
 // stateWord: состояние одобрения по-русски, для лотка.
 func stateWord(state string) string {
 	switch state {
@@ -27,20 +114,8 @@ func TrayTooltip(st *Status) string {
 		return "krot: регистрация на сервере…"
 	}
 	head := "krot " + st.Code + " · агент " + st.Version
-	switch st.Result {
-	case ResultBlocked:
-		return head + " · машина заблокирована"
-	case ResultRevoked:
-		return head + " · credential отозван"
-	case ResultLimited:
-		return head + " · лимит запросов"
-	case ResultUnknown:
-		return head + " · сервер не знает машину"
-	case ResultError:
-		if st.Reason != "" {
-			return head + " · " + st.Reason
-		}
-		return head
+	if r := resultWord(st); r != "" {
+		return head + " · " + r
 	}
 	if w := stateWord(st.State); w != "" {
 		return head + " · " + w

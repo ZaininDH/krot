@@ -13,6 +13,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 	"sync"
@@ -50,11 +51,15 @@ var (
 	procCreateIconIndirect  = user32.NewProc("CreateIconIndirect")
 	procDestroyIcon         = gdi32.NewProc("DestroyIcon")
 	procCreateMutexW        = kernel32.NewProc("CreateMutexW")
+	procGetProcAddress      = kernel32.NewProc("GetProcAddress")
+	procSetTimer            = user32.NewProc("SetTimer")
+	procKillTimer           = user32.NewProc("KillTimer")
 )
 
 // коды сообщений и флаги Shell_NotifyIcon (shellapi.h)
 const (
 	wmDestroy       = 0x0002
+	wmTimer         = 0x0111
 	wmUserTray      = 0x0400
 	wmLButtonUp     = 0x0202
 	wmRButtonUp     = 0x0204
@@ -81,6 +86,30 @@ const (
 	mfGrayed    = 0x1
 	mfDisabled  = 0x2
 	mfSeparator = 0x800
+	mfOwnerDraw = 0x1000
+	odsSelected = 0x0001
+	odsChecked  = 0x0008
+	odsDisabled = 0x0004
+	wmMeasureItem = 0x002D
+	wmDrawItem    = 0x002F
+	// ordinal-экспорты uxtheme.dll: публичных имён нет,Explorer и Electron их
+	// используют; 135 = SetPreferredAppMode, 136 = FlushMenuThemes
+	ordSetPreferredAppMode = 135
+	ordFlushMenuThemes     = 136
+	appModeForceDark       = 2
+	menuGutter = 22 // левое поле строки: место под галочку, рисуем свою полосу
+	menuPad    = 4
+	menuRowH   = 30
+	// кадр снимка меню: рамка темы и разделители. Величины приблизительные —
+	// кадр берётся с запасом, лишнее по краи не исказит рисунок
+	menuBorder   = 6
+	menuSepH     = 9
+	menuCaptureX = 60  // меню ставится сюда, чтобы кадр целиком влез в экран
+	menuCaptureY = 60
+	menuCaptureMs = 400
+	captureTimerID = 8
+	previewTimerID = 7
+	previewPollMs  = 10000
 )
 
 type notifyIconData struct {
@@ -150,6 +179,10 @@ func trayMain(dir string) int {
 	}
 	trayIconH = hIcon
 
+	if err := forceDarkMenus(); err != nil {
+		d.Log("лоток: тёмное меню недоступно: " + err.Error())
+	}
+	ensureMenuFont()
 	hInst, _, _ := procGetModuleHandleW.Call(0)
 	cls := windows.StringToUTF16Ptr("krot-agent-tray")
 	wc := wndClassEx{
@@ -164,11 +197,15 @@ func trayMain(dir string) int {
 	}
 	hwnd, _, _ := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(cls)), 0, 0, 0, 0, 0,
 		hwndMessage, 0, 0, 0)
+	popupDiagnose(d.Log)
 	if hwnd == 0 {
 		d.Log("лоток: окно не создано")
 		return 1
 	}
 	trayWnd = hwnd
+	// снимок окна лотка рисует этот процесс: только он сидит в интерактивном
+	// сеансе. Служба просит снимок флагом, лоток проверяет флаг по таймеру
+	procSetTimer.Call(hwnd, uintptr(previewTimerID), uintptr(previewPollMs), 0)
 
 	trayNID = notifyIconData{}
 	trayNID.cbSize = uint32(unsafe.Sizeof(trayNID))
@@ -234,6 +271,23 @@ func trayMain(dir string) int {
 // параметр — код события
 func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	switch msg {
+	case wmMeasureItem:
+		// строка меню рисуется нами: система спрашивает размер
+		mi := (*measureStruct)(lParamPointer(lParam))
+		mi.itemWidth = uint32(menuTextWidth(menuTexts[uintptr(mi.itemID)]))
+		mi.itemHeight = menuRowH
+		return 0
+	case wmDrawItem:
+		di := (*drawStruct)(lParamPointer(lParam))
+		paintMenuItem(di.hDC, di.rcItem, menuTexts[uintptr(di.itemID)],
+			di.itemState&odsSelected != 0, di.itemState&odsDisabled != 0)
+		if menuCapture != "" && !menuCaptureDone && uintptr(di.itemID) == menuLastID {
+			// последняя строка нарисована: меню целиком на экране, снимать
+			// можно. Таймер — основной путь, это запасной: если цикл меню
+			// таймер не даёт, кадр берётся сразу после последней строки
+			captureMenu()
+		}
+		return 0
 	case wmUserTray:
 		if trayDeps != nil {
 			trayDeps.Log("лоток: событие мыши " + fmt.Sprintf("%#x (значок %d)", uint32(lParam), agent.TrayIconID(uint32(lParam))))
@@ -241,42 +295,26 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		// событие в младшем слове: сравнивать lParam целиком нельзя (см. TrayEvent)
 		switch ev := uint32(agent.TrayEvent(uint32(lParam))); ev {
 		case wmRButtonUp, wmLButtonUp:
-			switch showMenu(hwnd) {
-			case menuSend:
-				full, err := deps(trayDir)
-				if err != nil {
-					trayDeps.Log("лоток: репорт не собран: " + err.Error())
-					break
-				}
-				if err := agent.RunOnce(full); err != nil {
-					trayDeps.Log("лоток: репорт не отправлен: " + err.Error())
-				} else {
-					trayDeps.Log("лоток: репорт отправлен")
-				}
-			case menuPanel:
-				openPanel(agent.DefaultDir())
-			case menuUpdate:
-				// лоток не ставит бинарник: запись в Program Files требует
-				// административного токента. Лоток просит службу проверить канал
-				if err := agent.RequestUpdate(trayDir); err != nil {
-					trayDeps.Log("лоток: запрос не записан: " + err.Error())
-				} else {
-					trayDeps.Log("лоток: проверка канала запрошена")
-				}
-			case menuExit:
-				procPostQuitMessage.Call(0)
-			}
-		case wmLButtonDblClk:
-			full, err := deps(trayDir)
-			if err != nil {
-				trayDeps.Log("лоток: репорт не собран: " + err.Error())
+			if popupBusy {
+				// окно уже открыто: повторный клик второго окна не делает
 				break
 			}
-			if err := agent.RunOnce(full); err != nil {
-				trayDeps.Log("лоток: репорт не отправлен: " + err.Error())
-			} else {
-				trayDeps.Log("лоток: репорт отправлен")
+			key, ok := trayPopup(hwnd)
+			if !ok {
+				// окно не создалось: нативноe меню остаётся запасным путём
+				key = nativeKey(showMenu(hwnd))
 			}
+			trayAction(key)
+		case wmLButtonDblClk:
+			trayAction("send")
+		}
+		return 0
+	case wmTimer:
+		switch wParam {
+		case uintptr(previewTimerID):
+			checkPreviewFlag()
+		case uintptr(captureTimerID):
+			captureMenu()
 		}
 		return 0
 	case wmDestroy:
@@ -285,6 +323,40 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	}
 	ret, _, _ := procDefWindowProcW.Call(hwnd, msg, wParam, lParam)
 	return ret
+}
+
+// checkPreviewFlag: лоток рисует окно и снимок. Снимок нужен, чтобы рисунок
+// проверять без человека за экраном: окно лотка создаётся только в сеансе
+// вошедшего пользователя, и служба (LocalSystem) создать окно не может.
+// Флаг содержит путь PNG; после рисования флаг снимается.
+func checkPreviewFlag() {
+	flag := agent.PreviewFlagPath(trayDir)
+	data, err := os.ReadFile(flag)
+	if err != nil {
+		return
+	}
+	mode, out := agent.ParsePreviewFlag(string(data))
+	if out == "" {
+		out = agent.PreviewPath(trayDir)
+	}
+	if trayDeps != nil {
+		trayDeps.Log("лоток: снимок " + mode + " запрошен в " + out)
+	}
+	if mode == "menu" {
+		// меню рисует система; окно с WS_VISIBLE наш процесс создать не может,
+		// поэтому меню — основной путь снимка
+		err = trayPreviewMenu(out)
+	} else {
+		err = trayPopupPreview(trayDir, out)
+	}
+	if trayDeps != nil {
+		if err != nil {
+			trayDeps.Log("лоток: снимок не удался: " + err.Error())
+		} else {
+			trayDeps.Log("лоток: снимок записан в " + out)
+		}
+	}
+	os.Remove(flag)
 }
 
 // showMenu: меню лотка. Верхняя строка — сводка (код, версия, состояние), она
@@ -303,19 +375,42 @@ func showMenu(hwnd uintptr) uintptr {
 	}
 	// сводка построчно: пункт меню не переносится, каждая строка — отдельный
 	// отключённый пункт (выбрать её нельзя)
-	for _, line := range agent.TrayMenuLines(loadStatus(trayDir)) {
-		addMenuItem(hMenu, menuInfo, mfGrayed|mfDisabled, line)
+	// все строки рисуем сами: системное меню берёт фон из темы, и цвета
+	// панели туда не попадают. Текст храним по id строки: для owner-draw
+	// система текст не знает
+	menuTexts = map[uintptr]string{}
+	seps := 0
+	for i, line := range agent.TrayMenuLines(loadStatus(trayDir)) {
+		id := uintptr(menuInfo) + uintptr(i)
+		menuTexts[id] = line
+		addOwnerItem(hMenu, id, mfDisabled)
+		menuLastID = id
 	}
 	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
-	addMenu(hMenu, menuUpdate, "&Обновить агент")
-	addMenu(hMenu, menuSend, "&Отправить сейчас")
-	addMenu(hMenu, menuPanel, "&Открыть панель")
-	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
-	addMenu(hMenu, menuExit, "&Выход")
+	seps++
+	for _, a := range agent.TrayActions(loadStatus(trayDir)) {
+		if a.Key == "exit" {
+			// «Выход» отделён: он не действие над сводкой, а выход из лотка
+			procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
+			seps++
+		}
+		id := actionID(a.Key)
+		menuTexts[id] = a.Label
+		addOwnerItem(hMenu, id, 0)
+		menuLastID = id
+	}
+	if menuCapture != "" {
+		// снимок запрошен: кадр считается по строкам, и таймер ставится здесь.
+		// таймер срабатывает внутри цикла меню, когда все строки нарисованы
+		armMenuCapture(menuCapture)
+		menuSepCount = seps
+		procSetTimer.Call(hwnd, uintptr(captureTimerID), uintptr(menuCaptureMs), 0)
+	}
 	// лоток из окна только для сообщений: без foreground меню появляется и
 	// закрывается само, кликабельности нет
 	procSetForegroundWindow.Call(hwnd)
 	item, _, _ := procTrackPopupMenu.Call(hMenu, tpmRight|tpmRetup, uintptr(pt.x), uintptr(pt.y), 0, hwnd, 0)
+	procKillTimer.Call(hwnd, uintptr(captureTimerID))
 	procDestroyMenu.Call(hMenu)
 	if trayDeps != nil {
 		trayDeps.Log("лоток: выбрано " + fmt.Sprint(item))
@@ -323,8 +418,75 @@ func showMenu(hwnd uintptr) uintptr {
 	return item
 }
 
+// trayAction: действие по ключу. Ключи стабильны (internal/agent.TrayActions),
+// один и тот же код для всплывающего окна и для нативного меню.
+func trayAction(key string) {
+	switch key {
+	case "send":
+		full, err := deps(trayDir)
+		if err != nil {
+			trayDeps.Log("лоток: репорт не собран: " + err.Error())
+			return
+		}
+		if err := agent.RunOnce(full); err != nil {
+			trayDeps.Log("лоток: репорт не отправлен: " + err.Error())
+		} else {
+			trayDeps.Log("лоток: репорт отправлен")
+		}
+	case "panel":
+		openPanel(agent.DefaultDir())
+	case "update":
+		// лоток не ставит бинарник: запись в Program Files требует
+		// административного токента. Лоток просит службу проверить канал
+		if err := agent.RequestUpdate(trayDir); err != nil {
+			trayDeps.Log("лоток: запрос не записан: " + err.Error())
+		} else {
+			trayDeps.Log("лоток: проверка канала запрошена")
+		}
+	case "exit":
+		procPostQuitMessage.Call(0)
+	}
+}
+
+// nativeKey: номер строки нативного меню → ключ действия
+func nativeKey(item uintptr) string {
+	switch item {
+	case menuSend:
+		return "send"
+	case menuPanel:
+		return "panel"
+	case menuUpdate:
+		return "update"
+	case menuExit:
+		return "exit"
+	}
+	return ""
+}
+
 func addMenu(hMenu, id uintptr, text string) {
 	addMenuItem(hMenu, id, 0, text)
+}
+
+// actionID: id строки действия по ключу. Ключи стабильны (internal/agent),
+// id — то, что возвращает TrackPopupMenu
+func actionID(key string) uintptr {
+	switch key {
+	case "update":
+		return menuUpdate
+	case "send":
+		return menuSend
+	case "panel":
+		return menuPanel
+	case "exit":
+		return menuExit
+	}
+	return 0
+}
+
+// addOwnerItem: строка, которую рисуем мы. Текст система не читает, поэтому
+// он лежит в menuTexts по id
+func addOwnerItem(hMenu, id, extra uintptr) {
+	procAppendMenuW.Call(hMenu, mfOwnerDraw|extra, id, 0)
 }
 
 // addMenuItem: строка меню с флагами. Сводка вверху отключена (MF_GRAYED,

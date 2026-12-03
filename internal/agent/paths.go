@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -65,8 +66,49 @@ func InstallLogPath(dir string) string { return filepath.Join(dir, "install.log"
 // диск, и его можно прочитать удалённо.
 func ReportLogPath(dir string) string { return filepath.Join(dir, "report.log") }
 
+// PreviewPath: снимок всплывающего окна лотка. Рабочий стол лотка удалённо не
+// виден; окно рисуется, снимок ложится в файл и читается как картинка.
+func PreviewPath(dir string) string { return filepath.Join(dir, "popup.png") }
+
+// PreviewLogPath: журнал рисования снимка. Окно рисуется в сеансе вошедшего
+// пользователя, и журнал службы (report.log) этому процессу не дописать —
+// ACE пользователей там ReadAndExecute. Файл создаётся снимком, и он читается.
+func PreviewLogPath(dir string) string { return filepath.Join(dir, "preview.log") }
+
+// PreviewFlagPath: просьба нарисовать снимок. Снимок рисует лоток: он сидит в
+// интерактивном сеансе пользователя, и только там создаются окна. Служба
+// (LocalSystem) окно создать не может, поэтому она пишет флаг, а лоток по
+// таймеру его читает и рисует окно в свой сеанс.
+func PreviewFlagPath(dir string) string { return filepath.Join(dir, "preview.flag") }
+
+// PreviewFlagText: содержимое флага — режим и путь. Режим menu: снять меню
+// (меню рисует система, и окно меню принадлежит её циклу). Режим popup: снять
+// окно, которое рисуем мы.
+func PreviewFlagText(mode, out string) string { return mode + " " + out }
+
+// ParsePreviewFlag: режим и путь из флага. Режим без пути — путь по умолчанию
+// (PreviewPath). Неизвестный режим читается как popup: новый режим не должен
+// менять поведение старого агента.
+func ParsePreviewFlag(text string) (mode, out string) {
+	fields := strings.Fields(text)
+	if len(fields) == 0 {
+		return "popup", ""
+	}
+	if fields[0] == "menu" || fields[0] == "popup" {
+		if len(fields) > 1 {
+			out = strings.Join(fields[1:], " ")
+		}
+		return fields[0], out
+	}
+	// текст без режима: это путь старого агента, режим по умолчанию
+	return "popup", strings.Join(fields, " ")
+}
+
 // AppendReportLog: результат ручного репорта в журнал.
 func AppendReportLog(dir, msg string) { appendLog(ReportLogPath(dir), msg) }
+
+// AppendPreviewLog: шаг рисования снимка в журнал снимка.
+func AppendPreviewLog(dir, msg string) { appendLog(PreviewLogPath(dir), msg) }
 
 // AppendInstallLog: шаг установки в журнал. Каталог создаётся заранее: первая
 // запись может быть и про отказ.
