@@ -400,10 +400,6 @@ func removeAutostart() error {
 	return nil
 }
 
-func platformWinTest(dir string) {
-	popupSelfTest(dir)
-}
-
 // platformTrayProbe: процессы лотка в интерактивном сеансе, в журнал. Списки
 // процессов (Get-Process, CIM, tasklist) лоток не показывают — на живой машине
 // в них только служба; лоток, поднятый из файла обновления (new156.exe),

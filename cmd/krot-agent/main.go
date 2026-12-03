@@ -25,7 +25,6 @@ const usage = `krot-agent <команда>
   report-now   один репорт сейчас
   tray         значок в лотке: код машины и «отправить сейчас»
   tray-launch  поднять лоток в сеансе вошедшего пользователя
-  tray-preview <файл.png>  нарисовать окно лотка и сохранить снимок
   install      установить службу
   uninstall    снять службу; agent.json и очередь остаются
   status       состояние последнего репорта
@@ -45,8 +44,7 @@ func printsToConsole(args []string) bool {
 		return true
 	}
 	switch args[0] {
-	case "run", "tray", "tray-launch", "tray-probe", "tray-kill", "tray-preview",
-		"tray-request-preview", "win-test":
+	case "run", "tray", "tray-launch", "tray-probe", "tray-kill":
 		return false
 	}
 	return true
@@ -120,41 +118,6 @@ func run(args []string) int {
 		platformTrayKill(dir)
 		fmt.Println("журнал: " + agent.ProbeLogPath(dir))
 		return 0
-	case "win-test":
-		platformWinTest(dir)
-		return 0
-	case "tray-request-preview":
-		// режим снимка: menu (меню рисует система) или popup (окно рисуем мы)
-		mode, rest := "menu", args[1:]
-		if len(rest) > 0 && (rest[0] == "menu" || rest[0] == "popup") {
-			mode, rest = rest[0], rest[1:]
-		}
-		out := agent.PreviewPath(dir)
-		if len(rest) > 0 {
-			out = rest[0]
-		}
-		// номер запроса: лоток исполняет один номер один раз, и повторный
-		// запрос того же текста тоже исполняется
-		nonce := fmt.Sprint(time.Now().UnixNano())
-		if err := os.WriteFile(agent.PreviewFlagPath(dir),
-			[]byte(agent.PreviewFlagRun(mode, out, nonce)), 0644); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
-		}
-		fmt.Println("флаг снимка: " + agent.PreviewFlagPath(dir))
-		return 0
-	case "tray-preview":
-		out := agent.PreviewPath(dir)
-		if len(args) > 1 {
-			out = args[1]
-		}
-		return platformPreview(dir, out)
-	case "tray-launch-preview":
-		out := agent.PreviewPath(dir)
-		if len(args) > 1 {
-			out = args[1]
-		}
-		return platformLaunchPreview(dir, out)
 	case "install":
 		return platformInstall(dir)
 	case "uninstall":

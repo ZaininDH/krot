@@ -66,82 +66,10 @@ func InstallLogPath(dir string) string { return filepath.Join(dir, "install.log"
 // диск, и его можно прочитать удалённо.
 func ReportLogPath(dir string) string { return filepath.Join(dir, "report.log") }
 
-// PreviewPath: снимок всплывающего окна лотка. Рабочий стол лотка удалённо не
-// виден; окно рисуется, снимок ложится в файл и читается как картинка.
-func PreviewPath(dir string) string { return filepath.Join(dir, "popup.png") }
-
-// PreviewLogPath: журнал рисования снимка. Окно рисуется в сеансе вошедшего
-// пользователя, и журнал службы (report.log) этому процессу не дописать —
-// ACE пользователей там ReadAndExecute. Файл создаётся снимком, и он читается.
-func PreviewLogPath(dir string) string { return filepath.Join(dir, "preview.log") }
-
 // ProbeLogPath: журнал поиска процесса лотка. Команды агента собраны без
 // консоли, и их stdout никуда не приходит (проверено: redirect `>` в cmd даёт
 // пустой файл) — диагностика пишется на диск.
 func ProbeLogPath(dir string) string { return filepath.Join(dir, "probe.log") }
-
-// PreviewFlagPath: просьба нарисовать снимок. Снимок рисует лоток: он сидит в
-// интерактивном сеансе пользователя, и только там создаются окна. Служба
-// (LocalSystem) окно создать не может, поэтому она пишет флаг, а лоток по
-// таймеру его читает и рисует окно в свой сеанс.
-func PreviewFlagPath(dir string) string { return filepath.Join(dir, "preview.flag") }
-
-// PreviewFlagText: содержимое флага — режим и путь. Режим menu: снять меню
-// (меню рисует система, и окно меню принадлежит её циклу). Режим popup: снять
-// окно, которое рисуем мы.
-func PreviewFlagText(mode, out string) string { return mode + " " + out }
-
-// PreviewFlagRun: флаг со значением запроса. Один и тот же запрос, записанный
-// дважды, лоток исполняет один раз: он сравнивает содержимое флага со своей
-// отметкой. Совпавшее содержимое пропускалось (проверено: второй запрос
-// «popup …» лоток пропустил). Запрос несёт номер: новый запрос — новый номер
-func PreviewFlagRun(mode, out, nonce string) string {
-	return "nonce " + nonce + " " + mode + " " + out
-}
-
-// PreviewDonePath: отметка исполненного снимка. Флаг в ProgramData создаёт
-// служба, и лоток под обычным пользователем не может его ни удалить, ни
-// перезаписать (проверено: флаг оставался, и каждый таймер открывал меню).
-// Отметку создаёт сам лоток: по ней видно, что этот снимок уже снят
-func PreviewDonePath(dir string) string { return filepath.Join(dir, "preview.done") }
-
-// ParsePreviewFlag: режим и путь из флага. Режим без пути — путь по умолчанию
-// (PreviewPath). Неизвестный режим читается как popup: новый режим не должен
-// менять поведение старого агента.
-func ParsePreviewFlag(text string) (mode, out string) {
-	if len(text) > 6 && text[:6] == "nonce " {
-		f := strings.Fields(text)
-		if len(f) >= 3 {
-			mode = f[2]
-			if len(f) > 3 {
-				out = strings.Join(f[3:], " ")
-			}
-			return mode, out
-		}
-	}
-	fields := strings.Fields(text)
-	if len(fields) == 0 {
-		return "popup", ""
-	}
-	if fields[0] == "menu" || fields[0] == "popup" {
-		if len(fields) > 1 {
-			out = strings.Join(fields[1:], " ")
-		}
-		return fields[0], out
-	}
-	// текст без режима: это путь старого агента, режим по умолчанию
-	return "popup", strings.Join(fields, " ")
-}
-
-// ParsePreviewNonce: номер запроса из флага. Флага без номера нет: старый
-// агент читает такие флаги как режим и путь
-func ParsePreviewNonce(text string) string {
-	f := strings.Fields(text)
-	if len(f) >= 2 && f[0] == "nonce" {
-		return f[1]
-	}
-	return ""
-}
 
 // AppendReportLog: результат ручного репорта в журнал.
 func AppendReportLog(dir, msg string) { appendLog(ReportLogPath(dir), msg) }
@@ -149,24 +77,9 @@ func AppendReportLog(dir, msg string) { appendLog(ReportLogPath(dir), msg) }
 // AppendProbeLog: шаг поиска лотка в журнал.
 func AppendProbeLog(dir, msg string) { appendLog(ProbeLogPath(dir), msg) }
 
-// AppendPreviewLog: шаг рисования снимка в журнал снимка.
-func AppendPreviewLog(dir, msg string) { appendLog(PreviewLogPath(dir), msg) }
-
 // AppendInstallLog: шаг установки в журнал. Каталог создаётся заранее: первая
-// запись может быть и про отказ.
+// запись может быть и про отказ
 func AppendInstallLog(dir, msg string) { appendLog(InstallLogPath(dir), msg) }
-
-func appendLog(path, msg string) {
-	if EnsureDir(filepath.Dir(path)) != nil {
-		return
-	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	fmt.Fprintf(f, "%s %s\n", time.Now().UTC().Format(time.RFC3339), msg)
-}
 
 // RequestTrayExit: служба просит лоток выйти. Флаг остаётся на диске: лоток
 // поднимается новым бинарником, и флаг ставится заново при каждом обновлении.
@@ -259,6 +172,21 @@ func CleanOldExe(path string) error {
 // падает из-за отсутствия папки.
 func EnsureDir(dir string) error {
 	return os.MkdirAll(dir, 0755)
+}
+
+// appendLog: строка журнала с отметкой времени. Агент собран без консоли
+// (-H=windowsgui): stdout команд никуда не приходит, и вывод читается только
+// с диска
+func appendLog(path, msg string) {
+	if EnsureDir(filepath.Dir(path)) != nil {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s %s\n", time.Now().UTC().Format(time.RFC3339), msg)
 }
 
 // Status — то, что показывает лоток: код машины, состояние одобрения,

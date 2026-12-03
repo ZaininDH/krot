@@ -3,6 +3,9 @@
 // redirect: вывод команды уходит в экранbuffer консоли cmd, а файл `> log`
 // остаётся пустым (проверено: version через cmd дал 0 байт). Команды, чей
 // результат читается удалённо, не должны вызывать attachConsole.
+//
+// Снимок окна лотка (tray-preview / win-test) из агента снят: окно снимка не
+// становилось видимым (IsWindowVisible = 0) и при клике перехватывало ввод.
 package agent
 
 import (
@@ -27,7 +30,7 @@ func TestDiagnosticCommandsDoNotAttachConsole(t *testing.T) {
 		t.Fatal("printsToConsole не читается")
 	}
 	block := src[i : i+j]
-	for _, cmd := range []string{"tray-probe", "tray-kill", "tray-request-preview", "tray-preview", "win-test"} {
+	for _, cmd := range []string{"tray-probe", "tray-kill", "tray-launch"} {
 		if !strings.Contains(block, `"`+cmd+`"`) {
 			t.Errorf("%s attaches the parent console: remote redirect reads nothing", cmd)
 		}
