@@ -219,3 +219,11 @@
     `cmd.exe /c "exe" команда > log 2>&1`. Через `powershell -EncodedCommand`
     вывод терялся, файлы оставались 0 байт. `AttachConsole` для диагностических
     команд не вызывается: он перебивает переданный redirect.
+
+65. Диагностика создания окна уходит из пути лотка. Лоток падал в
+    `popupDiagnose` с «interface conversion: error is nil, not syscall.Errno»:
+    `windows.GetLastError()` возвращает `error`, и когда кода ошибки нет — nil,
+    прямое приведение к Errno паникует. Значок не поднимался, журнал кончался
+    паникой. Перебор стилей остаётся в `win-test`, лоток его не вызывает;
+    GetLastError читается двухзначной формой с ok (guard-тест
+    internal/agent/lasterr_test.go).

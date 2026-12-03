@@ -623,6 +623,17 @@ func popupSelfTest(dir string) {
 	}
 }
 
+// lastErrCode: GetLastError как число. X/sys возвращает error, и когда кода
+// ошибки нет возвращается nil — приведение к Errno паникует (проверено на
+// живой машине: лоток падал в popupDiagnose с «interface conversion: error is
+// nil, not syscall.Errno» и значок не поднимался)
+func lastErrCode() uint32 {
+	if e, ok := windows.GetLastError().(syscall.Errno); ok {
+		return uint32(e)
+	}
+	return 0
+}
+
 // popupDiagnose: окна создаются по шагам, результат в журнал снимка.
 // CreateWindowExW возвращает NULL без кода ошибки — причину видит только
 // перебор: класс с курсором и без, стиль с WS_VISIBLE и без. Журнал снимка
@@ -664,7 +675,7 @@ func popupDiagnose(logf func(string)) {
 				uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("krot diag"))),
 				st.style, 100, 100, 200, 200, 0, 0, hInst, 0)
 			logf(fmt.Sprintf("%s/%d %s: hwnd=%#x r2=%#x err=%v last=%d", c.name, i, st.name, hwnd, r2, e,
-				uintptr(0)+uintptr(uint32(windows.GetLastError().(windows.Errno)))))
+				lastErrCode()))
 			if hwnd != 0 {
 				procDestroyWindow.Call(hwnd)
 			}

@@ -199,7 +199,8 @@ func trayMain(dir string) int {
 	}
 	hwnd, _, _ := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(cls)), 0, 0, 0, 0, 0,
 		hwndMessage, 0, 0, 0)
-	popupDiagnose(d.Log)
+	// диагностика создания окна остаётся в win-test: она падает при
+	// отсутствии кода ошибки, и лоток из-за неё не поднимается
 	if hwnd == 0 {
 		d.Log("лоток: окно не создано")
 		return 1
