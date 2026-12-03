@@ -23,12 +23,12 @@ export function Login(props: { onLogin: (s: Session) => void }) {
   }
 
   return (
-    <main>
-      <div className="wordmark" style={{ marginBottom: 20 }}>
+    <main className="login">
+      <div className="wordmark">
         kr<span>ot</span>
       </div>
-      <section>
-        <h2>Вход</h2>
+      <section className="card">
+        <h2>Вход в панель</h2>
         {err ? (
           <div className="err" role="alert">
             <div className="code">{err.code}</div>
@@ -39,7 +39,14 @@ export function Login(props: { onLogin: (s: Session) => void }) {
         ) : null}
         <form onSubmit={submit} className="form">
           <label htmlFor="login">имя</label>
-          <input id="login" value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" required />
+          <input
+            id="login"
+            value={login}
+            onChange={(e) => setLogin(e.target.value)}
+            autoComplete="username"
+            autoCapitalize="off"
+            required
+          />
           <label htmlFor="password">пароль</label>
           <input
             id="password"
@@ -50,9 +57,10 @@ export function Login(props: { onLogin: (s: Session) => void }) {
             required
           />
           <div className="wide actions">
-            <button type="submit" disabled={busy}>
+            <button type="submit" className="primary" disabled={busy}>
               {busy ? "проверяем…" : "войти"}
             </button>
+            <span className="hint">доступ выдаёт оператор панели</span>
           </div>
         </form>
       </section>

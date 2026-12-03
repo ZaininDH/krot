@@ -8,10 +8,11 @@ import { Events } from "./views/events";
 import { Registry } from "./views/registry";
 import { Users } from "./views/users";
 import { Config } from "./views/config";
+import { Card, Skeleton } from "./ui";
 
 const NAV = [
-  ["devices", "устройства"],
-  ["events", "события"],
+  ["devices", "машины"],
+  ["events", "журнал"],
   ["registry", "справочники"],
   ["users", "пользователи"],
   ["config", "конфигурация"],
@@ -43,7 +44,7 @@ export function App() {
   if (!booted)
     return (
       <main>
-        <span className="cursor">█</span>
+        <Skeleton rows={8} />
       </main>
     );
 
@@ -69,23 +70,16 @@ export function App() {
         </div>
         <nav className="nav" aria-label="разделы">
           {NAV.map(([v, label]) => (
-            <a
-              key={v}
-              href={"#/" + v}
-              aria-current={view === v ? "page" : undefined}
-            >
-              [{label}]
+            <a key={v} href={"#/" + v} aria-current={view === v ? "page" : undefined}>
+              {label}
             </a>
           ))}
         </nav>
-        <div className="counts">
-          {session.login}
-          <span className="label" style={{ marginLeft: 8 }}>
-            роль
-          </span>
-          {session.role}
+        <div className="who">
+          <b>{session.login}</b>
+          <span className="chip">{session.role === "operator" ? "оператор" : "наблюдатель"}</span>
+          <button onClick={logout}>выйти</button>
         </div>
-        <button onClick={logout}>выйти</button>
       </header>
       <main>
         {view === "devices" ? <Devices /> : null}
@@ -103,11 +97,12 @@ export function App() {
 // Выгрузка CSV — ссылкой, не запросом fetch: файл сохраняет браузер.
 function Export() {
   return (
-    <section>
-      <h2>export</h2>
+    <Card title="Выгрузка" hint="CSV со всеми машинами, полями и железом; кодировка UTF-8">
       <div className="actions">
-        <a href="/api/v1/export.csv">скачать CSV</a>
+        <a className="btn primary" href="/api/v1/export.csv">
+          скачать CSV
+        </a>
       </div>
-    </section>
+    </Card>
   );
 }

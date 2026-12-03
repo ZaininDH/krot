@@ -24,3 +24,24 @@ func TestCleanOldExe(t *testing.T) {
 		t.Fatal("прошлая версия осталась")
 	}
 }
+
+// Флаг кооперативного выхода лотка: служба ставит, лоток читает; снятый флаг
+// не остаётся на диске, и следующий лоток его не видит.
+func TestTrayExitFlag(t *testing.T) {
+	dir := t.TempDir()
+	if TrayExitRequested(dir) {
+		t.Fatal("флаг есть до запроса")
+	}
+	if err := RequestTrayExit(dir); err != nil {
+		t.Fatal(err)
+	}
+	if !TrayExitRequested(dir) {
+		t.Fatal("флаг не поставлен")
+	}
+	if err := os.Remove(TrayExitPath(dir)); err != nil {
+		t.Fatal(err)
+	}
+	if TrayExitRequested(dir) {
+		t.Fatal("флаг остался после снятия")
+	}
+}

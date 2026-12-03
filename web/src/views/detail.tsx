@@ -1,9 +1,27 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ago, fmtStamp, ApiError } from "../api";
-import { Empty, ErrNote, KV, Section, Skeleton } from "../ui";
-import { MODULES, type DetailResp, type FieldDef, type Location, type Person } from "../types";
+import { Badge, Card, Chip, Empty, ErrNote, Group, KV, KVGrid, Skeleton, Tile, Usage } from "../ui";
+import { eventWord, moduleWord, pct, payloadText, size, uptime } from "../format";
+import {
+  type DetailResp,
+  type FieldDef,
+  type Hardware,
+  type HwDisk,
+  type HwGpu,
+  type HwIface,
+  type HwMemory,
+  type HwMonitor,
+  type HwSlot,
+  type HwUser,
+  type Location,
+  type Person,
+} from "../types";
 
 type Session = { login: string; role: string };
+
+// NOTABLE: события, которые нужно видеть сразу — акцентный бейдж. Рутинные
+// (поле изменено, вход оператора) приглушённые.
+const NOTABLE = ["hardware_changed", "machine_left_office", "block", "credential_revoked", "approve"];
 
 // Значение поля пишет только оператор; агентные поля сюда не попадают (spec §18).
 function FieldControl(props: {
@@ -36,7 +54,7 @@ function FieldControl(props: {
 
   return (
     <>
-      <label className="label" htmlFor={id}>
+      <label htmlFor={id}>
         {def.name}
         {def.required ? " *" : ""}
       </label>
@@ -95,74 +113,187 @@ function FieldControl(props: {
           </select>
         ) : null}
         {!props.canWrite ? <span className="hint">только чтение</span> : null}
-        {note ? <span className={note === "сохраняем…" ? "hint" : "ok-note"}>{note}</span> : null}
+        {note ? (
+          <span className={note === "сохраняем…" ? "hint" : "ok-note"} aria-live="polite">
+            {note}
+          </span>
+        ) : null}
       </div>
     </>
   );
 }
 
-// Разбор снимка: «не собралось» и «пустой модуль» — разные строки (spec §18).
-// Вложенность (memory.slots[], disks[]) разворачивается в пунктирные ключи:
-// String(array) дал бы «[object Object]».
-function flatten(v: unknown, prefix: string, out: { k: string; v: string }[]) {
-  if (Array.isArray(v)) {
-    if (v.length === 0) {
-      out.push({ k: prefix + " (пустой список)", v: "" });
-      return;
-    }
-    v.forEach((item, i) => {
-      const p = prefix ? prefix + "." + (i + 1) : String(i + 1);
-      if (item !== null && typeof item === "object") flatten(item, p, out);
-      else out.push({ k: p, v: String(item) });
-    });
-    return;
-  }
-  if (v !== null && typeof v === "object") {
-    const entries = Object.entries(v as Record<string, unknown>);
-    if (entries.length === 0) {
-      out.push({ k: prefix + " (пустой модуль)", v: "" });
-      return;
-    }
-    for (const [k, x] of entries) {
-      const p = prefix ? prefix + "." + k : k;
-      if (x === "" || x === null || x === undefined) continue;
-      if (typeof x === "object") flatten(x, p, out);
-      else out.push({ k: p, v: String(x) });
-    }
-    return;
-  }
-  out.push({ k: prefix, v: String(v) });
+// DiskCard: накопитель отдельной карточкой — название, объём, занятое место
+// полосой, серийник. В таблице список дисков читается как поток строк.
+function DiskCard(props: { d: HwDisk }) {
+  const d = props.d;
+  const used = d.size_mb - d.free_mb;
+  return (
+    <div className="item">
+      <div className="name">
+        {d.name || "накопитель"} {d.system ? <Badge text="системный" /> : null}
+      </div>
+      <Usage used={size(used)} total={size(d.size_mb)} pct={pct(used, d.size_mb)} />
+      <KVGrid>
+        <KV k="Интерфейс" v={d.type} />
+        <KV k="Серийный номер" v={d.serial} />
+      </KVGrid>
+    </div>
+  );
 }
 
-function HwTable(props: { hw: Record<string, unknown> }) {
-  const rows: { module: string; k: string; v: string }[] = [];
-  for (const m of MODULES) {
-    const body = props.hw[m];
-    if (body === undefined) continue; // модуль не собирался: строки нет
-    const local: { k: string; v: string }[] = [];
-    flatten(body, "", local);
-    for (const r of local) rows.push({ module: m, k: r.k, v: r.v });
-  }
-  if (rows.length === 0) return null;
+function SlotCard(props: { s: HwSlot; i: number }) {
+  const s = props.s;
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>модуль</th>
-          <th>поле</th>
-          <th>значение</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r, i) => (
-          <tr key={r.module + r.k + i}>
-            <td className="small">{r.module}</td>
-            <td className="label">{r.k}</td>
-            <td className={r.v === "" ? "empty" : "mono"}>{r.v}</td>
+    <div className="item">
+      <div className="name">
+        {size(s.size_mb)} {s.type}
+        <span className="small"> · слот {props.i + 1}</span>
+      </div>
+      <KVGrid>
+        <KV k="Частота" v={s.speed ? s.speed + " МГц" : ""} />
+        <KV k="Серийный номер" v={s.serial} />
+      </KVGrid>
+    </div>
+  );
+}
+
+function GpuCard(props: { g: HwGpu }) {
+  const g = props.g;
+  return (
+    <div className="item">
+      <div className="name">{g.name || "видеокарта"}</div>
+      <KVGrid>
+        <KV k="Видеопамять" v={size(g.vram_mb)} />
+        <KV k="Драйвер" v={g.driver_version} />
+      </KVGrid>
+    </div>
+  );
+}
+
+// Модуль не прислан: это не «пусто», а «агент не собрал» (spec §18) — строка
+// отличается от пустого списка.
+function Missing(props: { module: string }) {
+  return (
+    <Empty
+      text={"модуль «" + moduleWord(props.module) + "» агент не прислал"}
+      hint="сбор отключён в конфигурации или закончился ошибкой; список модулей — в конфигурации"
+    />
+  );
+}
+
+function MemoryGroup(props: { m: HwMemory }) {
+  const m = props.m;
+  return (
+    <>
+      <KVGrid>
+        <KV k="Всего" v={size(m.total_mb)} />
+        <KV k="Занято" v={size(m.used_mb)} />
+      </KVGrid>
+      <Usage used={size(m.used_mb)} total={size(m.total_mb)} pct={pct(m.used_mb, m.total_mb)} />
+      {m.slots && m.slots.length > 0 ? (
+        <>
+          <Group title="Планки памяти">
+            <div className="list">
+              {m.slots.map((s, i) => (
+                <SlotCard key={s.serial + i} s={s} i={i} />
+              ))}
+            </div>
+          </Group>
+        </>
+      ) : (
+        <div className="hint" style={{ marginTop: 10 }}>
+          список планок пуст: модуль собрался, но планок не нашёл
+        </div>
+      )}
+    </>
+  );
+}
+
+function NetworkTable(props: { list: HwIface[] }) {
+  return (
+    <div className="tblwrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Интерфейс</th>
+            <th scope="col">MAC-адрес</th>
+            <th scope="col">IPv4</th>
+            <th scope="col">Шлюз</th>
+            <th scope="col" className="num">Скорость</th>
+            <th scope="col">DHCP</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {props.list.map((n) => (
+            <tr key={n.name + n.mac}>
+              <td>
+                {n.name} {n.is_primary ? <Badge text="основной" /> : null}
+              </td>
+              <td className="mono">{n.mac}</td>
+              <td className="mono">{n.ipv4}</td>
+              <td className="mono">{n.gateway}</td>
+              <td className="num">{n.speed_mbps ? n.speed_mbps + " Мбит/с" : "—"}</td>
+              <td>{n.dhcp ? "да" : "нет"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function MonitorsTable(props: { list: HwMonitor[] }) {
+  return (
+    <div className="tblwrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Производитель</th>
+            <th scope="col">Модель</th>
+            <th scope="col">Разрешение</th>
+            <th scope="col">Серийный номер</th>
+            <th scope="col">EDID</th>
+          </tr>
+        </thead>
+        <tbody>
+          {props.list.map((m, i) => (
+            <tr key={m.edid_hash + i}>
+              <td>{m.manufacturer}</td>
+              <td className={m.model ? "" : "empty"}>{m.model}</td>
+              <td className="num">{m.native_w && m.native_h ? m.native_w + " × " + m.native_h : "—"}</td>
+              <td className={m.serial ? "mono" : "empty"}>{m.serial}</td>
+              <td className={m.edid_hash ? "mono" : "empty"}>{m.edid_hash ? m.edid_hash.slice(0, 12) : ""}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function UsersTable(props: { list: HwUser[] }) {
+  return (
+    <div className="tblwrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Учётная запись</th>
+            <th scope="col">Последний вход</th>
+            <th scope="col">Права</th>
+          </tr>
+        </thead>
+        <tbody>
+          {props.list.map((u) => (
+            <tr key={u.name}>
+              <td>{u.name}</td>
+              <td className="small">{u.last_logon ? fmtStamp(u.last_logon) : "—"}</td>
+              <td>{u.is_admin ? <Badge text="администратор" /> : <Badge text="обычная" muted />}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -241,43 +372,39 @@ export function DeviceDetail(props: { code: string; session: Session }) {
     );
 
   const dev = data.device;
-  const hw = data.hardware ?? {};
+  const hw: Hardware = data.hardware ?? {};
+  const disks = hw.disks ?? [];
+  const diskTotal = disks.reduce((a, d) => a + d.size_mb, 0);
+  const diskFree = disks.reduce((a, d) => a + d.free_mb, 0);
+  const mem = hw.memory;
+  const cpu = hw.cpu;
 
   return (
     <>
       <ErrNote err={err} />
       <div className="crumbs">
-        <a href="#/devices">[УСТРОЙСТВА]</a> / <span className="code">{dev.code}</span>
+        <a href="#/devices">Устройства</a> / <span className="mono">{dev.code}</span>
       </div>
 
-      <Section label="device">
-        <div className="grid">
-          <KV k="код" v={dev.code} />
-          <KV k="hostname" v={dev.hostname} />
-          <KV k="источник" v={dev.source === "agent" ? "агент" : "ручная запись"} />
-          <KV
-            k="состояние"
-            v={
-              <span className={"dot " + dev.state}>
-                <span>{dev.state === "active" ? "одобрено" : dev.state === "pending" ? "ожидает" : dev.state}</span>
-              </span>
-            }
-          />
-          {dev.block_reason ? <KV k="причина блока" v={dev.block_reason} /> : null}
-          <KV k="агент uuid" v={dev.agent_uuid} />
-          <KV k="живость" v={
-            <span className={"dot " + (data.online ? "online" : "offline")}>
-              <span>{data.online ? "живо" : "offline"}</span>
-            </span>
-          } />
-          <KV k="последний репорт" v={ago(dev.last_report_at)} />
-          <KV k="создано" v={fmtStamp(dev.created_at)} />
-          <KV k="одобрено" v={fmtStamp(dev.approved_at)} />
+      <Card title="Машина">
+        <div className="head">
+          <span className="code">{dev.code}</span>
+          <span className="host">{dev.hostname || "имя не прислано"}</span>
+        </div>
+        <div className="chips">
+          {dev.state === "blocked" && dev.block_reason ? (
+            <Chip state="blocked" text={"заблокировано: " + dev.block_reason} />
+          ) : (
+            <Chip state={dev.state} />
+          )}
+          <Chip state={data.online ? "online" : "offline"} />
+          <span className="chip">источник: {dev.source === "agent" ? "агент" : "ручная запись"}</span>
+          <span className="chip">последний репорт: {ago(dev.last_report_at)}</span>
         </div>
         {can ? (
           <div className="actions">
             {dev.state === "pending" ? (
-              <button onClick={() => act("/approve")} disabled={busy}>
+              <button className="primary" onClick={() => act("/approve")} disabled={busy}>
                 одобрить
               </button>
             ) : null}
@@ -294,9 +421,7 @@ export function DeviceDetail(props: { code: string; session: Session }) {
                 }}
                 className="inline-form"
               >
-                <label className="label" htmlFor="reason">
-                  причина блока
-                </label>
+                <label htmlFor="reason">причина блокировки</label>
                 <input id="reason" value={reason} onChange={(e) => setReason(e.target.value)} />
                 <button type="submit" disabled={busy || reason === ""}>
                   заблокировать
@@ -304,6 +429,7 @@ export function DeviceDetail(props: { code: string; session: Session }) {
               </form>
             ) : null}
             <button
+              className="danger"
               onClick={() => {
                 if (confirm("отозвать credential? агент перестанет отправлять данные.")) act("/revoke");
               }}
@@ -313,17 +439,176 @@ export function DeviceDetail(props: { code: string; session: Session }) {
             </button>
           </div>
         ) : null}
-      </Section>
+        <div className="small" style={{ marginTop: 10 }}>
+          создано: {fmtStamp(dev.created_at)} · одобрено: {fmtStamp(dev.approved_at)} · uuid агента:{" "}
+          <span className="mono">{dev.agent_uuid}</span>
+        </div>
+      </Card>
 
-      <Section label="hardware">
-        {Object.keys(hw).length === 0 ? <Empty text="железа нет" hint="агент ещё не прислал снимок" /> : <HwTable hw={hw} />}
-      </Section>
-
-      <Section label="account">
-        {!defs || defs.length === 0 ? (
-          <Empty text="полей нет" hint="определения создаются в [СПРАВОЧНИКАХ]" />
+      <div className="tiles">
+        <Tile
+          k="Процессор"
+          v={cpu ? cpu.cores + " ядер · " + cpu.logical + " потоков" : "—"}
+          sub={cpu ? cpu.name + " · " + cpu.speed_mhz + " МГц" : "модуль не прислан"}
+        />
+        {mem ? (
+          <Tile
+            k="Память"
+            v={size(mem.used_mb) + " из " + size(mem.total_mb)}
+            sub={pct(mem.used_mb, mem.total_mb) + "% занято"}
+            pct={pct(mem.used_mb, mem.total_mb)}
+          />
         ) : (
-          <div className="form">
+          <Tile k="Память" v="—" sub="модуль не прислан" />
+        )}
+        {disks.length > 0 ? (
+          <Tile
+            k="Накопители"
+            v={size(diskTotal)}
+            sub={"свободно " + size(diskFree) + " · " + disks.length + " шт"}
+            pct={pct(diskTotal - diskFree, diskTotal)}
+          />
+        ) : (
+          <Tile k="Накопители" v="—" sub="модуль не прислан" />
+        )}
+        <Tile
+          k="За компьютером"
+          v={hw.base?.logged_user || "—"}
+          sub={hw.base ? "консоль: " + (hw.base.console_user || "—") : ""}
+        />
+        <Tile k="RustDesk" v={hw.rustdesk?.id || "—"} sub={hw.rustdesk ? "версия " + (hw.rustdesk.version || "—") : ""} />
+        <Tile
+          k="Последний репорт"
+          v={ago(dev.last_report_at)}
+          sub={dev.last_report_at ? fmtStamp(dev.last_report_at) : "репортов не было"}
+        />
+      </div>
+
+      {hw.base ? (
+        <Card title="Система">
+          <KVGrid>
+            <KV k="Имя машины" v={hw.base.hostname} />
+            <KV k="Операционная система" v={hw.base.os_name} />
+            <KV k="Сборка" v={hw.base.os_build} />
+            <KV k="Разрядность" v={hw.base.arch} />
+            <KV k="Без перезагрузки" v={uptime(hw.base.uptime_sec)} />
+            <KV k="Вошёл в систему" v={hw.base.logged_user} />
+            <KV k="Консольный пользователь" v={hw.base.console_user} />
+          </KVGrid>
+        </Card>
+      ) : (
+        <Card title="Система">
+          <Missing module="base" />
+        </Card>
+      )}
+
+      {(cpu || mem) ? (
+        <Card title="Процессор и память">
+          <div className="cols">
+            <div>
+              {cpu ? (
+                <KVGrid>
+                  <KV k="Название" v={cpu.name} />
+                  <KV k="Ядер" v={cpu.cores} />
+                  <KV k="Потоков" v={cpu.logical} />
+                  <KV k="Частота" v={cpu.speed_mhz + " МГц"} />
+                </KVGrid>
+              ) : (
+                <Missing module="cpu" />
+              )}
+            </div>
+            <div>{mem ? <MemoryGroup m={mem} /> : <Missing module="memory" />}</div>
+          </div>
+        </Card>
+      ) : null}
+
+      <Card title="Накопители">
+        {disks.length === 0 ? (
+          <Missing module="disks" />
+        ) : (
+          <div className="list">
+            {disks.map((d, i) => (
+              <DiskCard key={d.serial + i} d={d} />
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Card title="Видеокарты">
+        {!hw.gpu || hw.gpu.length === 0 ? (
+          <Missing module="gpu" />
+        ) : (
+          <div className="list">
+            {hw.gpu.map((g, i) => (
+              <GpuCard key={g.name + i} g={g} />
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Card title="Сеть">
+        {!hw.network || hw.network.length === 0 ? <Missing module="network" /> : <NetworkTable list={hw.network} />}
+      </Card>
+
+      <Card title="Мониторы">
+        {!hw.monitors || hw.monitors.length === 0 ? (
+          <Missing module="monitors" />
+        ) : (
+          <MonitorsTable list={hw.monitors} />
+        )}
+      </Card>
+
+      <Card title="Пользователи Windows">
+        {!hw.users || hw.users.length === 0 ? <Missing module="users" /> : <UsersTable list={hw.users} />}
+      </Card>
+
+      {(hw.board || hw.bios) ? (
+        <Card title="Плата и BIOS">
+          <div className="cols">
+            <div>
+              {hw.board ? (
+                <KVGrid>
+                  <KV k="Производитель" v={hw.board.manufacturer} />
+                  <KV k="Модель" v={hw.board.product} />
+                  <KV k="Серийный номер" v={hw.board.serial} />
+                  <KV k="UUID" v={hw.board.uuid} />
+                </KVGrid>
+              ) : (
+                <Missing module="board" />
+              )}
+            </div>
+            <div>
+              {hw.bios ? (
+                <KVGrid>
+                  <KV k="Производитель" v={hw.bios.manufacturer} />
+                  <KV k="Версия" v={hw.bios.version} />
+                  <KV k="Дата релиза" v={hw.bios.release_date} />
+                </KVGrid>
+              ) : (
+                <Missing module="bios" />
+              )}
+            </div>
+          </div>
+        </Card>
+      ) : null}
+
+      <Card title="Удалённый доступ (RustDesk)">
+        {hw.rustdesk ? (
+          <KVGrid>
+            <KV k="ID" v={<span className="mono">{hw.rustdesk.id}</span>} />
+            <KV k="Версия" v={hw.rustdesk.version} />
+            <KV k="Путь конфигурации" v={hw.rustdesk.config_path} />
+          </KVGrid>
+        ) : (
+          <Missing module="rustdesk" />
+        )}
+      </Card>
+
+      <Card title="Учёт" hint="поля заполняет оператор; агент их не трогает">
+        {!defs || defs.length === 0 ? (
+          <Empty text="полей нет" hint="определения создаются в справочниках" />
+        ) : (
+          <div className="fieldlist">
             {defs.map((d) => (
               <FieldControl
                 key={d.id}
@@ -337,102 +622,109 @@ export function DeviceDetail(props: { code: string; session: Session }) {
             ))}
           </div>
         )}
-      </Section>
+      </Card>
 
-      <Section label="geo">
-        <div className="grid">
-          <KV k="наблюдаемый ip" v={dev.seen_public_ip} />
-          <KV k="наблюдаемый город" v={dev.seen_geo} />
-        </div>
-        <div className="small">событие machine_left_office — в [СОБЫТИЯХ] ниже</div>
-      </Section>
-
-      <Section label="links">
-        {dev.linked_device_id ? (
-          <div className="dot linked">
-            <span>связано с записью id {dev.linked_device_id}</span>
+      <Card title="Местоположение и связь">
+        <div className="cols">
+          <div>
+            <KVGrid>
+              <KV k="Наблюдаемый ip" v={<span className="mono">{dev.seen_public_ip}</span>} />
+              <KV k="Наблюдаемый город" v={dev.seen_geo} />
+            </KVGrid>
+            <div className="hint" style={{ marginTop: 8 }}>
+              событие «машина уехала из офиса» — в журнале ниже
+            </div>
           </div>
-        ) : (
-          <div className="hint">связи с ручной записью нет</div>
-        )}
-        {can ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              act("/link", { target_code: linkCode });
-            }}
-            className="inline-form"
-          >
-            <label className="label" htmlFor="link">
-              код машины для связи
-            </label>
-            <input id="link" value={linkCode} onChange={(e) => setLinkCode(e.target.value)} placeholder="KR-XXXX" />
-            <button type="submit" disabled={busy || linkCode === ""}>
-              связать
-            </button>
+          <div>
             {dev.linked_device_id ? (
-              <button type="button" onClick={() => act("/unlink")} disabled={busy}>
-                развязать
-              </button>
+              <span className="chip linked">связано с записью id {dev.linked_device_id}</span>
+            ) : (
+              <div className="hint">связи с ручной записью нет</div>
+            )}
+            {can ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  act("/link", { target_code: linkCode });
+                }}
+                className="inline-form"
+              >
+                <label htmlFor="link">код машины для связи</label>
+                <input id="link" value={linkCode} onChange={(e) => setLinkCode(e.target.value)} placeholder="KR-XXXX" />
+                <button type="submit" disabled={busy || linkCode === ""}>
+                  связать
+                </button>
+                {dev.linked_device_id ? (
+                  <button type="button" onClick={() => act("/unlink")} disabled={busy}>
+                    развязать
+                  </button>
+                ) : null}
+              </form>
             ) : null}
-          </form>
-        ) : null}
-      </Section>
+          </div>
+        </div>
+      </Card>
 
-      <Section label="snapshots">
+      <Card title="Снимки" hint="каждый репорт хранится отдельным снимком; повтор одного и того же тела не заводится">
         {!data.snapshots || data.snapshots.length === 0 ? (
           <Empty text="снимков нет" />
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>собрано</th>
-                <th>принято</th>
-                <th className="num">размер</th>
-                <th>sha256</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.snapshots.map((s) => (
-                <tr key={s.collected_at + s.sha256}>
-                  <td>{fmtStamp(s.collected_at)}</td>
-                  <td className="small">{fmtStamp(s.accepted_at)}</td>
-                  <td className="num">{s.size} Б</td>
-                  <td className="small mono">{s.sha256.slice(0, 16)}…</td>
+          <div className="tblwrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Собрано</th>
+                  <th scope="col">Принято</th>
+                  <th scope="col" className="num">Размер</th>
+                  <th scope="col">Контрольная сумма</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.snapshots.map((s) => (
+                  <tr key={s.collected_at + s.sha256}>
+                    <td>{fmtStamp(s.collected_at)}</td>
+                    <td className="small">{fmtStamp(s.accepted_at)}</td>
+                    <td className="num">{(s.size / 1024).toFixed(1)} КБ</td>
+                    <td className="mono">{s.sha256.slice(0, 16)}…</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
         {data.first_snapshot_at ? <div className="small">первый снимок: {fmtStamp(data.first_snapshot_at)}</div> : null}
-      </Section>
+      </Card>
 
-      <Section label="events">
+      <Card title="Журнал машины">
         {!events || events.length === 0 ? (
           <Empty text="событий по машине нет" />
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>тип</th>
-                <th>актор</th>
-                <th>когда</th>
-                <th>payload</th>
-              </tr>
-            </thead>
-            <tbody>
-              {events.map((e) => (
-                <tr key={e.id}>
-                  <td className="signal">{e.type}</td>
-                  <td>{e.actor}</td>
-                  <td className="small">{fmtStamp(e.at)}</td>
-                  <td className="small mono">{e.payload}</td>
+          <div className="tblwrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Событие</th>
+                  <th scope="col">Кто</th>
+                  <th scope="col">Когда</th>
+                  <th scope="col">Подробности</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {events.map((e) => (
+                  <tr key={e.id}>
+                    <td>
+                      <Badge text={eventWord(e.type)} muted={!NOTABLE.includes(e.type)} />
+                    </td>
+                    <td>{e.actor}</td>
+                    <td className="small">{fmtStamp(e.at)}</td>
+                    <td className="small">{payloadText(e.payload)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
-      </Section>
+      </Card>
     </>
   );
 }

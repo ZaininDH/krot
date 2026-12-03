@@ -13,8 +13,6 @@ package main
 
 import (
 	"fmt"
-	"image"
-	"image/color"
 	"os/exec"
 	"runtime"
 	"sync"
@@ -190,6 +188,14 @@ func trayMain(dir string) int {
 	go func() {
 		for {
 			time.Sleep(5 * time.Second)
+			// служба просит выйти перед заменой бинарника: лоток выходит сам,
+			// со снятием значка ( цикл добирается до NIM_DELETE). TerminateProcess
+			// значок не снимает, и в лотке остаётся призрак
+			if agent.TrayExitRequested(dir) {
+				trayDeps.Log("лоток: служба просит выйти")
+				procPostQuitMessage.Call(0)
+				return
+			}
 			trayMu.Lock()
 			nid := trayNID
 			trayMu.Unlock()
@@ -222,6 +228,9 @@ func trayMain(dir string) int {
 func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	switch msg {
 	case wmUserTray:
+		if trayDeps != nil {
+			trayDeps.Log("лоток: событие мыши " + fmt.Sprintf("%#x", lParam))
+		}
 		switch lParam {
 		case wmRButtonUp, wmLButtonUp:
 			switch showMenu(hwnd) {
@@ -253,6 +262,9 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 // showMenu: меню лотка. Возвращает выбранную строку: tpmRetup заставляет
 // TrackPopupMenu ответить номером строки
 func showMenu(hwnd uintptr) uintptr {
+	if trayDeps != nil {
+		trayDeps.Log("лоток: меню открывается")
+	}
 	pt := point{}
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
 	hMenu, _, _ := procCreatePopupMenu.Call()
@@ -263,9 +275,14 @@ func showMenu(hwnd uintptr) uintptr {
 	addMenu(hMenu, menuPanel, "&Открыть панель")
 	procAppendMenuW.Call(hMenu, 0x800, 0, 0) // разделитель
 	addMenu(hMenu, menuExit, "&Выход")
+	// лоток из окна только для сообщений: без foreground меню появляется и
+	// закрывается само, кликабельности нет
 	procSetForegroundWindow.Call(hwnd)
 	item, _, _ := procTrackPopupMenu.Call(hMenu, tpmRight|tpmRetup, uintptr(pt.x), uintptr(pt.y), 0, hwnd, 0)
 	procDestroyMenu.Call(hMenu)
+	if trayDeps != nil {
+		trayDeps.Log("лоток: выбрано " + fmt.Sprint(item))
+	}
 	return item
 }
 
@@ -318,22 +335,13 @@ func tooltip(st *agent.Status) string {
 	return "krot " + st.Code
 }
 
-// trayIconHandle: значок из рисуемой картинки. Цветной слой — 32-битный DIB,
-// маска — 1-битный bitmap
+// trayIconHandle: значок из рисуемой картинки (internal/agent). Цветной слой —
+// 32-битный DIB с альфа-каналом, маска — 1-битный bitmap: единица там, где
+// пиксель прозрачный. Непрозрачная подложка даёт чёрный квадрат в лотке.
 func trayIconHandle() uintptr {
-	img := trayIcon()
+	img := agent.Glyph()
 	w, h := uint32(iconSize), uint32(iconSize)
-	pix := make([]byte, w*h*4)
-	for y := 0; y < int(h); y++ {
-		for x := 0; x < int(w); x++ {
-			r, g, b, _ := img.At(x, y).RGBA()
-			o := (y*int(w) + x) * 4
-			pix[o] = byte(b >> 8)
-			pix[o+1] = byte(g >> 8)
-			pix[o+2] = byte(r >> 8)
-			pix[o+3] = 255
-		}
-	}
+	pix := agent.IconPix(img)
 	// biHeight отрицательный: строки сверху вниз, порядок совпадает с pix
 	bi := bitmapInfo{header: bitmapInfoHeader{
 		size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), width: w,
@@ -346,8 +354,7 @@ func trayIconHandle() uintptr {
 	if dib == 0 {
 		return 0
 	}
-	// маска: пиксели непрозрачные, маска пустая
-	maskBits := make([]byte, ((w+7)/8)*h)
+	maskBits := agent.IconMask(img)
 	mask, _, _ := procCreateBitmap.Call(uintptr(w), uintptr(h), 1, 1,
 		uintptr(unsafe.Pointer(&maskBits[0])))
 	if mask == 0 {
@@ -356,28 +363,6 @@ func trayIconHandle() uintptr {
 	ii := iconInfo{fIcon: 1, xWidth: w, yHeight: h, hBMMask: mask, hBMColor: dib}
 	icon, _, _ := procCreateIconIndirect.Call(uintptr(unsafe.Pointer(&ii)))
 	return icon
-}
-
-// trayIcon: тёмное основание и янтарное кольцо — тот же сигнал, что в панели
-func trayIcon() image.Image {
-	img := image.NewRGBA(image.Rect(0, 0, iconSize, iconSize))
-	base := color.RGBA{11, 13, 11, 255}
-	amber := color.RGBA{255, 176, 0, 255}
-	for y := 0; y < iconSize; y++ {
-		for x := 0; x < iconSize; x++ {
-			img.Set(x, y, base)
-		}
-	}
-	for y := 2; y < 14; y++ {
-		for x := 2; x < 14; x++ {
-			dx, dy := float64(x-7), float64(y-7)
-			r := dx*dx + dy*dy
-			if r >= 20 && r <= 32 {
-				img.Set(x, y, amber)
-			}
-		}
-	}
-	return img
 }
 
 // openPanel: панель открывается браузером пользователя; адрес берётся из

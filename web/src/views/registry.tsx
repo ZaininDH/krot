@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
-import { Empty, ErrNote, Section, Skeleton } from "../ui";
+import { Card, Empty, ErrNote, Skeleton } from "../ui";
+import { fieldWord, kindWord } from "../format";
 import { FIELD_TYPES, type FieldDef, type Location, type Person } from "../types";
 
 type Session = { login: string; role: string };
@@ -60,47 +61,57 @@ export function Registry(props: { session: Session }) {
 
       {state === "ok" ? (
         <>
-          <Section label="поля">
+          <Card title="Поля машины" hint="набор полей не зашит: панель работает с тем, что создаёт оператор">
             {!defs || defs.length === 0 ? (
-              <Empty text="полей нет" hint="панель не ограничена набором: поле создаётся здесь" />
+              <Empty text="полей нет" hint="поле создаётся здесь и сразу появляется в карточке машины" />
             ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>id</th>
-                    <th>имя</th>
-                    <th>тип</th>
-                    <th>значения</th>
-                    <th>обязательное</th>
-                    <th>видимое</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {defs.map((d) => (
-                    <tr key={d.id}>
-                      <td className="num">{d.id}</td>
-                      <td>{d.name}</td>
-                      <td className="label">{d.type}</td>
-                      <td className="small mono">{d.options.split("\n").filter((x) => x).join(" · ")}</td>
-                      <td>{d.required ? "да" : "—"}</td>
-                      <td>{d.visible ? "да" : "—"}</td>
-                      <td>
-                        {can ? (
-                          <button onClick={() => run("DELETE", "/fields/" + d.id, {})}>удалить</button>
-                        ) : null}
-                      </td>
+              <div className="tblwrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Поле</th>
+                      <th scope="col">Тип</th>
+                      <th scope="col">Значения</th>
+                      <th scope="col">Обязательное</th>
+                      <th scope="col">Видимое</th>
+                      <th scope="col"></th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {defs.map((d) => (
+                      <tr key={d.id}>
+                        <td>{d.name}</td>
+                        <td className="small">{fieldWord(d.type)}</td>
+                        <td className="small mono">{d.options.split("\n").filter((x) => x).join(" · ")}</td>
+                        <td>{d.required ? "да" : "нет"}</td>
+                        <td>{d.visible ? "да" : "нет"}</td>
+                        <td>
+                          {can ? (
+                            <button className="danger" onClick={() => run("DELETE", "/fields/" + d.id, {})}>
+                              удалить
+                            </button>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
             {can ? (
               <form
                 className="form"
+                style={{ marginTop: 16 }}
                 onSubmit={(e) => {
                   e.preventDefault();
-                  run("POST", "/fields", { name, type: ftype, options, required, position: defs?.length ?? 0, visible: true });
+                  run("POST", "/fields", {
+                    name,
+                    type: ftype,
+                    options,
+                    required,
+                    position: defs?.length ?? 0,
+                    visible: true,
+                  });
                   setName("");
                   setOptions("");
                 }}
@@ -111,11 +122,11 @@ export function Registry(props: { session: Session }) {
                 <select id="ftype" value={ftype} onChange={(e) => setFtype(e.target.value)}>
                   {FIELD_TYPES.map((t) => (
                     <option key={t} value={t}>
-                      {t}
+                      {fieldWord(t)}
                     </option>
                   ))}
                 </select>
-                <label htmlFor="fopts">значения select</label>
+                <label htmlFor="fopts">значения списка</label>
                 <textarea
                   id="fopts"
                   rows={3}
@@ -126,44 +137,51 @@ export function Registry(props: { session: Session }) {
                 <label htmlFor="freq">обязательное</label>
                 <input id="freq" type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} />
                 <div className="wide actions">
-                  <button type="submit">добавить поле</button>
+                  <button type="submit" className="primary">
+                    добавить поле
+                  </button>
                 </div>
               </form>
             ) : null}
-          </Section>
+          </Card>
 
-          <Section label="people">
-            {!people || people.length === 0 ? <Empty text="людей нет" hint="справочник «владелец»" /> : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>id</th>
-                    <th>имя</th>
-                    <th>заметка</th>
-                    <th>удалённо</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {people.map((p) => (
-                    <tr key={p.id}>
-                      <td className="num">{p.id}</td>
-                      <td>{p.name}</td>
-                      <td className="small">{p.note}</td>
-                      <td>{p.remote ? "да" : "—"}</td>
-                      <td>
-                        {can ? (
-                          <button onClick={() => run("DELETE", "/people/" + p.id, {})}>удалить</button>
-                        ) : null}
-                      </td>
+          <Card title="Люди" hint="справочник для поля «владелец»">
+            {!people || people.length === 0 ? (
+              <Empty text="людей нет" hint="добавьте человека и выберите его в поле «владелец» карточки машины" />
+            ) : (
+              <div className="tblwrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Имя</th>
+                      <th scope="col">Заметка</th>
+                      <th scope="col">Работает удалённо</th>
+                      <th scope="col"></th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {people.map((p) => (
+                      <tr key={p.id}>
+                        <td>{p.name}</td>
+                        <td className={p.note ? "small" : "empty"}>{p.note}</td>
+                        <td>{p.remote ? "да" : "нет"}</td>
+                        <td>
+                          {can ? (
+                            <button className="danger" onClick={() => run("DELETE", "/people/" + p.id, {})}>
+                              удалить
+                            </button>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
             {can ? (
               <form
                 className="form"
+                style={{ marginTop: 16 }}
                 onSubmit={(e) => {
                   e.preventDefault();
                   run("POST", "/people", { name: personName, note: personNote, remote: false });
@@ -176,48 +194,53 @@ export function Registry(props: { session: Session }) {
                 <label htmlFor="pnote">заметка</label>
                 <input id="pnote" value={personNote} onChange={(e) => setPersonNote(e.target.value)} />
                 <div className="wide actions">
-                  <button type="submit">добавить человека</button>
+                  <button type="submit" className="primary">
+                    добавить человека
+                  </button>
                 </div>
               </form>
             ) : null}
-          </Section>
+          </Card>
 
-          <Section label="locations">
+          <Card title="Помещения" hint="город → помещение; машины привязываются через поле «местоположение»">
             {!locations || locations.length === 0 ? (
-              <Empty text="помещений нет" hint="город → помещение; kind: office/remote/storage/other" />
+              <Empty text="помещений нет" hint="город, помещение и тип: офис, удалённо, склад, другое" />
             ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>id</th>
-                    <th>город</th>
-                    <th>помещение</th>
-                    <th>тип</th>
-                    <th className="num">машин</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {locations.map((l) => (
-                    <tr key={l.id}>
-                      <td className="num">{l.id}</td>
-                      <td>{l.city}</td>
-                      <td className={l.room ? "" : "empty"}>{l.room}</td>
-                      <td className="label">{l.kind}</td>
-                      <td className="num">{l.devices}</td>
-                      <td>
-                        {can ? (
-                          <button onClick={() => run("DELETE", "/locations/" + l.id, {})}>удалить</button>
-                        ) : null}
-                      </td>
+              <div className="tblwrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Город</th>
+                      <th scope="col">Помещение</th>
+                      <th scope="col">Тип</th>
+                      <th scope="col" className="num">Машин</th>
+                      <th scope="col"></th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {locations.map((l) => (
+                      <tr key={l.id}>
+                        <td>{l.city}</td>
+                        <td className={l.room ? "" : "empty"}>{l.room}</td>
+                        <td className="small">{kindWord(l.kind)}</td>
+                        <td className="num">{l.devices}</td>
+                        <td>
+                          {can ? (
+                            <button className="danger" onClick={() => run("DELETE", "/locations/" + l.id, {})}>
+                              удалить
+                            </button>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
             {can ? (
               <form
                 className="form"
+                style={{ marginTop: 16 }}
                 onSubmit={(e) => {
                   e.preventDefault();
                   run("POST", "/locations", { city, room, kind });
@@ -233,16 +256,18 @@ export function Registry(props: { session: Session }) {
                 <select id="lkind" value={kind} onChange={(e) => setKind(e.target.value)}>
                   {["office", "remote", "storage", "other"].map((k) => (
                     <option key={k} value={k}>
-                      {k}
+                      {kindWord(k)}
                     </option>
                   ))}
                 </select>
                 <div className="wide actions">
-                  <button type="submit">добавить помещение</button>
+                  <button type="submit" className="primary">
+                    добавить помещение
+                  </button>
                 </div>
               </form>
             ) : null}
-          </Section>
+          </Card>
         </>
       ) : null}
     </>

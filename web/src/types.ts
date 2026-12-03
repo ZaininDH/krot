@@ -87,10 +87,79 @@ export type DevicesResp = {
 export type DetailResp = {
   device: Device;
   fields: FieldValue[] | null;
-  hardware: Record<string, unknown> | null;
+  hardware: Hardware | null;
   snapshots: { collected_at: string; sha256: string; accepted_at: string; size: number }[] | null;
   first_snapshot_at: string;
   online: boolean;
+};
+
+// Железо по модулям: формы совпадают с internal/model (agent присылает эти ключи).
+export type HwBase = {
+  hostname: string;
+  os_name: string;
+  os_build: string;
+  arch: string;
+  uptime_sec: number;
+  logged_user: string;
+  console_user: string;
+};
+
+export type HwCpu = { name: string; cores: number; logical: number; speed_mhz: number };
+
+export type HwSlot = { size_mb: number; type: string; speed: number; serial: string };
+
+export type HwMemory = { total_mb: number; used_mb: number; slots: HwSlot[] };
+
+export type HwBoard = { manufacturer: string; product: string; serial: string; uuid: string };
+
+export type HwBios = { manufacturer: string; version: string; release_date: string };
+
+export type HwGpu = { name: string; vram_mb: number; driver_version: string };
+
+export type HwDisk = {
+  name: string;
+  serial: string;
+  size_mb: number;
+  free_mb: number;
+  type: string;
+  system: boolean;
+};
+
+export type HwMonitor = {
+  manufacturer: string;
+  model: string;
+  serial: string;
+  native_w: number;
+  native_h: number;
+  edid_hash: string;
+};
+
+export type HwIface = {
+  name: string;
+  mac: string;
+  ipv4: string;
+  gateway: string;
+  is_primary: boolean;
+  speed_mbps: number;
+  dhcp: boolean;
+};
+
+export type HwRustDesk = { id: string; version: string; config_path: string };
+
+export type HwUser = { name: string; last_logon: string; is_admin: boolean };
+
+export type Hardware = {
+  base?: HwBase;
+  cpu?: HwCpu;
+  memory?: HwMemory;
+  board?: HwBoard;
+  bios?: HwBios;
+  gpu?: HwGpu[];
+  disks?: HwDisk[];
+  monitors?: HwMonitor[];
+  network?: HwIface[];
+  rustdesk?: HwRustDesk;
+  users?: HwUser[];
 };
 
 export const MODULES = [

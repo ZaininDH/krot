@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
-import { Empty, ErrNote, Section, Skeleton } from "../ui";
+import { Card, Empty, ErrNote, Skeleton } from "../ui";
+import { moduleWord } from "../format";
 import { MODULES, type ConfigDoc } from "../types";
 
 type Session = { login: string; role: string };
@@ -58,37 +59,37 @@ export function Config(props: { session: Session }) {
   return (
     <>
       <ErrNote err={err} />
-      <Section label="published">
+      <Card title="Опубликованная конфигурация" hint="агент принимает её по подписи ключа config; версия строго растёт">
         {current && current.config ? (
           <>
-            <pre className="body">{JSON.stringify(current.config, null, 2)}</pre>
-            <div className="small">
+            <div className="small" style={{ marginBottom: 10 }}>
               версия {current.config_version}, опубликовал {current.published_by || "—"}
             </div>
+            <pre className="body">{JSON.stringify(current.config, null, 2)}</pre>
           </>
         ) : (
           <Empty text="конфигурации ещё нет" hint="первая публикация задаёт интервал, модули и адреса" />
         )}
-      </Section>
+      </Card>
 
       {doc ? (
-        <Section label="config">
+        <Card title="Новая версия">
           <div className="form">
-            <label htmlFor="cfleet">fleet_id</label>
+            <label htmlFor="cfleet">идентификатор парка</label>
             <input
               id="cfleet"
               value={doc.fleet_id}
               onChange={(e) => setDoc({ ...doc, fleet_id: e.target.value })}
               disabled={!can}
             />
-            <label htmlFor="cver">config_version</label>
+            <label htmlFor="cver">версия конфигурации</label>
             <input
               id="cver"
               inputMode="numeric"
               value={doc.config_version}
               onChange={(e) => setDoc({ ...doc, config_version: Number(e.target.value) || 0 })}
             />
-            <label htmlFor="cint">интервал (сек)</label>
+            <label htmlFor="cint">интервал репорта (секунд)</label>
             <input
               id="cint"
               inputMode="numeric"
@@ -96,7 +97,7 @@ export function Config(props: { session: Session }) {
               onChange={(e) => setDoc({ ...doc, interval_sec: Number(e.target.value) || 0 })}
               disabled={!can}
             />
-            <label htmlFor="coff">offline после (сек)</label>
+            <label htmlFor="coff">считать офлайн после (секунд)</label>
             <input
               id="coff"
               inputMode="numeric"
@@ -104,9 +105,9 @@ export function Config(props: { session: Session }) {
               onChange={(e) => setDoc({ ...doc, offline_after_sec: Number(e.target.value) || 0 })}
               disabled={!can}
             />
-            <label htmlFor="cpanel">панель</label>
+            <label htmlFor="cpanel">адрес панели</label>
             <input id="cpanel" value={doc.panel} onChange={(e) => setDoc({ ...doc, panel: e.target.value })} disabled={!can} />
-            <label htmlFor="cchannel">канал</label>
+            <label htmlFor="cchannel">канал обновлений</label>
             <select
               id="cchannel"
               value={doc.channel}
@@ -116,7 +117,7 @@ export function Config(props: { session: Session }) {
               <option value="stable">stable</option>
               <option value="beta">beta</option>
             </select>
-            <label htmlFor="cend">адреса (по строке)</label>
+            <label htmlFor="cend">адреса серверов (по строке)</label>
             <textarea
               id="cend"
               rows={3}
@@ -124,7 +125,7 @@ export function Config(props: { session: Session }) {
               onChange={(e) => setEndpoints(e.target.value)}
               disabled={!can}
             />
-            <label htmlFor="cmod">модули</label>
+            <label htmlFor="cmod">модули сбора</label>
             <div className="mods" id="cmod">
               {MODULES.map((m) => (
                 <label key={m} className="check">
@@ -132,24 +133,27 @@ export function Config(props: { session: Session }) {
                     type="checkbox"
                     checked={modules.includes(m)}
                     disabled={!can}
+                    aria-label={moduleWord(m)}
                     onChange={(e) =>
                       setModules(e.target.checked ? [...modules, m] : modules.filter((x) => x !== m))
                     }
                   />
-                  {m}
+                  {moduleWord(m)}
                 </label>
               ))}
             </div>
             {can ? (
               <div className="wide actions">
-                <button onClick={publish}>опубликовать версию {doc.config_version}</button>
+                <button className="primary" onClick={publish}>
+                  опубликовать версию {doc.config_version}
+                </button>
                 <span className="hint">версия должна быть выше опубликованной</span>
               </div>
             ) : (
-              <div className="wide hint">публикация — только для operator</div>
+              <div className="wide hint">публикация — только для оператора</div>
             )}
           </div>
-        </Section>
+        </Card>
       ) : null}
     </>
   );

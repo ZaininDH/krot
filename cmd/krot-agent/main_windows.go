@@ -30,6 +30,9 @@ func platformRun(d *agent.Deps) int {
 			killStaleTray(exe)
 			_ = agent.CleanOldExe(exe)
 		}
+		// флаг прежнего обновления снимается до подъёма лотка, иначе новый
+		// лоток увидит просьбу выйти и закроется сразу
+		_ = agent.ClearTrayExit(agent.DefaultDir())
 		if err := svc.Run(serviceName, &loop{d}); err != nil {
 			d.Log("служба: " + err.Error())
 			return 1

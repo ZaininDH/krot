@@ -43,7 +43,32 @@ func StatusPath(dir string) string  { return filepath.Join(dir, "status.json") }
 func ConfigPath(dir string) string  { return filepath.Join(dir, "config.json") }
 func LogPath(dir string) string     { return filepath.Join(dir, "agent.log") }
 func TrayLogPath(dir string) string { return filepath.Join(dir, "tray.log") }
-func ExePath(dir string) string     { return filepath.Join(dir, "krot-agent.exe") }
+
+// TrayExitPath: флаг кооперативного выхода лотка. Служба ставит его перед
+// заменой бинарника, лоток читает по своему интервалу и выходит сам — со
+// снятием значка. TerminateProcess не даёт снять значок, и в лотке остаётся
+// призрак: процесс мёртв, запись видна, клики по ней не доходят.
+func TrayExitPath(dir string) string { return filepath.Join(dir, "tray-exit.flag") }
+func ExePath(dir string) string      { return filepath.Join(dir, "krot-agent.exe") }
+
+// RequestTrayExit: служба просит лоток выйти. Флаг остаётся на диске: лоток
+// поднимается новым бинарником, и флаг ставится заново при каждом обновлении.
+func RequestTrayExit(dir string) error { return atomicWrite(TrayExitPath(dir), []byte("exit\n")) }
+
+// ClearTrayExit: флаг снимается при старте службы, до подъёма лотка. Иначе
+// новый лоток увидит флаг прежнего обновления и выйдет сразу.
+func ClearTrayExit(dir string) error {
+	if err := os.Remove(TrayExitPath(dir)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// TrayExitRequested: флаг есть — лоток выходит. Файла нет — не просили.
+func TrayExitRequested(dir string) bool {
+	_, err := os.Stat(TrayExitPath(dir))
+	return err == nil
+}
 
 // CleanOldExe: снятие прошлой версии после самообновления. Служба работает из
 // krot-agent.exe, и .old ничем не занят; leftover от прежнего обновления

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, fmtStamp, ApiError } from "../api";
-import { Empty, ErrNote, Section, Skeleton } from "../ui";
+import { Badge, Card, Empty, ErrNote, Skeleton } from "../ui";
+import { eventWord, payloadText } from "../format";
 
 const TYPES = [
   "",
@@ -9,6 +10,7 @@ const TYPES = [
   "block",
   "unblock",
   "credential_revoked",
+  "credential_reissued",
   "link",
   "unlink",
   "field_updated",
@@ -64,17 +66,17 @@ export function Events() {
     <>
       <ErrNote err={err} />
       <div className="filters">
-        <label htmlFor="etype">тип</label>
+        <label htmlFor="etype">событие</label>
         <select id="etype" value={type} onChange={(e) => setType(e.target.value)}>
           {TYPES.map((t) => (
             <option key={t} value={t}>
-              {t === "" ? "все" : t}
+              {t === "" ? "все" : eventWord(t)}
             </option>
           ))}
         </select>
-        <label htmlFor="eactor">актор</label>
+        <label htmlFor="eactor">кто</label>
         <input id="eactor" value={actor} onChange={(e) => setActor(e.target.value)} placeholder="имя оператора" />
-        <label htmlFor="edev">id устройства</label>
+        <label htmlFor="edev">код машины (id)</label>
         <input id="edev" inputMode="numeric" value={device} onChange={(e) => setDevice(e.target.value)} />
         <span className="hint">200 последних</span>
       </div>
@@ -86,37 +88,42 @@ export function Events() {
       ) : null}
 
       {state === "ok" && events && events.length > 0 ? (
-        <Section label="events">
-          <table>
-            <thead>
-              <tr>
-                <th>id</th>
-                <th>тип</th>
-                <th>машина</th>
-                <th>актор</th>
-                <th>когда</th>
-                <th>payload</th>
-              </tr>
-            </thead>
-            <tbody>
-              {events.map((e) => {
-                const code = codes[String(e.device_id)];
-                return (
-                  <tr key={e.id}>
-                    <td className="num">{e.id}</td>
-                    <td className="signal">{e.type}</td>
-                    <td className="code">
-                      {e.device_id ? (code ? <a href={"#/device/" + code}>{code}</a> : e.device_id) : "—"}
-                    </td>
-                    <td>{e.actor}</td>
-                    <td className="small">{fmtStamp(e.at)}</td>
-                    <td className="small mono">{e.payload}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </Section>
+        <Card title="Журнал" hint="обыдные события приглушены, заметные (железо, уезд, блок, отзыв) — акцентом">
+          <div className="tblwrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Событие</th>
+                  <th scope="col">Машина</th>
+                  <th scope="col">Кто</th>
+                  <th scope="col">Когда</th>
+                  <th scope="col">Подробности</th>
+                </tr>
+              </thead>
+              <tbody>
+                {events.map((e) => {
+                  const code = codes[String(e.device_id)];
+                  return (
+                    <tr key={e.id}>
+                      <td>
+                        <Badge
+                          text={eventWord(e.type)}
+                          muted={!["hardware_changed", "machine_left_office", "block", "credential_revoked", "approve"].includes(e.type)}
+                        />
+                      </td>
+                      <td className="code">
+                        {e.device_id ? (code ? <a href={"#/device/" + code}>{code}</a> : e.device_id) : "—"}
+                      </td>
+                      <td>{e.actor}</td>
+                      <td className="small">{fmtStamp(e.at)}</td>
+                      <td className="small">{payloadText(e.payload)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       ) : null}
     </>
   );
