@@ -9,6 +9,8 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/ZaininDH/krot/internal/agent"
@@ -134,6 +136,14 @@ func platformInstall(dir string) int {
 			return 1
 		}
 	}
+	// Проверка пути службы: Windows отказывает в старте службы, бинарник
+	// которой лежит в каталоге, где обычные пользователи имеют право записи.
+	// На части машин Program Files наследует запись пользователям, и служба
+	// регистрируется, но не стартует («Access is denied»). Явный DACL
+	// (SYSTEM/администраторы — полный, пользователи — чтение) проходит проверку.
+	if msg := hardenExeDir(exeDir); msg != "" {
+		agent.AppendInstallLog(dir, msg)
+	}
 	if err := registerService(dst); err != nil {
 		agent.AppendInstallLog(dir, "служба: "+err.Error())
 		fmt.Fprintln(os.Stderr, err)
@@ -145,6 +155,7 @@ func platformInstall(dir string) int {
 	}
 	if err := startService(); err != nil {
 		agent.AppendInstallLog(dir, "старт службы: "+err.Error())
+		agent.AppendInstallLog(dir, svcDiag(exeDir))
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
@@ -207,6 +218,39 @@ func registerService(exePath string) error {
 	return nil
 }
 
+// runCmd: служба Windows (windowsgui) не имеет консоли — вывод утилит
+// читается только через pipe, окно создания подавляется.
+func runCmd(name string, args ...string) string {
+	cmd := exec.Command(name, args...)
+	cmd.SysProcAttr = &windows.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+	out, err := cmd.CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	if err != nil {
+		return name + ": " + err.Error() + " " + text
+	}
+	return text
+}
+
+// hardenExeDir: явный DACL каталога агента. Пустая строка — успех.
+func hardenExeDir(dir string) string {
+	msg := runCmd("icacls", dir, "/quiet", "/inheritance:r",
+		"/grant:r", `SYSTEM:(OI)(CI)F`,
+		"/grant:r", `BUILTIN\Administrators:(OI)(CI)F`,
+		"/grant:r", `BUILTIN\Users:(OI)(CI)RX`)
+	if msg == "" {
+		return ""
+	}
+	return "даcl " + dir + ": " + msg
+}
+
+// svcDiag: почему служба не стартовала. Код ошибки Win32 + дескриптор
+// безопасности службы + фактический DACL каталога. Всё в журнал установки:
+// на чужой машине это единственное, что можно прочитать удалённо.
+func svcDiag(exeDir string) string {
+	return "диагностика службы: " + runCmd("sc.exe", "sdshow", serviceName) +
+		" | каталог: " + runCmd("icacls", exeDir)
+}
+
 func startService() error {
 	m, err := mgr.Connect()
 	if err != nil {
@@ -221,7 +265,11 @@ func startService() error {
 	if st, err := s.Query(); err == nil && st.State == svc.Running {
 		return nil
 	}
-	return s.Start()
+	err = s.Start()
+	if en, ok := err.(windows.Errno); ok {
+		return fmt.Errorf("%w (код %d)", err, uint32(en))
+	}
+	return err
 }
 
 func stopService() error {
