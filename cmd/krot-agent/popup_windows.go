@@ -30,33 +30,33 @@ import (
 )
 
 var (
-	procCreateFontW = gdi32.NewProc("CreateFontW")
-	procGetTextMetricsW = gdi32.NewProc("GetTextMetricsW")
-	procSelectObject = gdi32.NewProc("SelectObject")
-	procSetTextColor = gdi32.NewProc("SetTextColor")
-	procSetBkColor = gdi32.NewProc("SetBkColor")
-	procTextOutW = gdi32.NewProc("TextOutW")
-	procCreateSolidBrush = gdi32.NewProc("CreateSolidBrush")
-	procDeleteObject = gdi32.NewProc("DeleteObject")
-	procCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
-	procBitBlt = gdi32.NewProc("BitBlt")
-	procDeleteDC = gdi32.NewProc("DeleteDC")
-	procGetDC            = user32.NewProc("GetDC")
-	procSetCursorPos     = user32.NewProc("SetCursorPos")
-	procEndMenu          = user32.NewProc("EndMenu")
-	procGetSystemMetrics = user32.NewProc("GetSystemMetrics")
-	procReleaseDC = user32.NewProc("ReleaseDC")
-	procBeginPaint = user32.NewProc("BeginPaint")
-	procEndPaint = user32.NewProc("EndPaint")
-	procFillRect = user32.NewProc("FillRect")
-	procInvalidateRect = user32.NewProc("InvalidateRect")
-	procSetCapture = user32.NewProc("SetCapture")
-	procReleaseCapture = user32.NewProc("ReleaseCapture")
-	procGetDpiForWindow = user32.NewProc("GetDpiForWindow")
-	procDestroyWindow = user32.NewProc("DestroyWindow")
-	procSetWindowPos = user32.NewProc("SetWindowPos")
-	procSetFocus = user32.NewProc("SetFocus")
-	procPeekMessageW = user32.NewProc("PeekMessageW")
+	procCreateFontW           = gdi32.NewProc("CreateFontW")
+	procGetTextMetricsW       = gdi32.NewProc("GetTextMetricsW")
+	procSelectObject          = gdi32.NewProc("SelectObject")
+	procSetTextColor          = gdi32.NewProc("SetTextColor")
+	procSetBkColor            = gdi32.NewProc("SetBkColor")
+	procTextOutW              = gdi32.NewProc("TextOutW")
+	procCreateSolidBrush      = gdi32.NewProc("CreateSolidBrush")
+	procDeleteObject          = gdi32.NewProc("DeleteObject")
+	procCreateCompatibleDC    = gdi32.NewProc("CreateCompatibleDC")
+	procBitBlt                = gdi32.NewProc("BitBlt")
+	procDeleteDC              = gdi32.NewProc("DeleteDC")
+	procGetDC                 = user32.NewProc("GetDC")
+	procSetCursorPos          = user32.NewProc("SetCursorPos")
+	procEndMenu               = user32.NewProc("EndMenu")
+	procGetSystemMetrics      = user32.NewProc("GetSystemMetrics")
+	procReleaseDC             = user32.NewProc("ReleaseDC")
+	procBeginPaint            = user32.NewProc("BeginPaint")
+	procEndPaint              = user32.NewProc("EndPaint")
+	procFillRect              = user32.NewProc("FillRect")
+	procInvalidateRect        = user32.NewProc("InvalidateRect")
+	procSetCapture            = user32.NewProc("SetCapture")
+	procReleaseCapture        = user32.NewProc("ReleaseCapture")
+	procGetDpiForWindow       = user32.NewProc("GetDpiForWindow")
+	procDestroyWindow         = user32.NewProc("DestroyWindow")
+	procSetWindowPos          = user32.NewProc("SetWindowPos")
+	procSetFocus              = user32.NewProc("SetFocus")
+	procPeekMessageW          = user32.NewProc("PeekMessageW")
 	procDwmSetWindowAttribute = windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
 )
 
@@ -109,7 +109,7 @@ type rectLL struct{ left, top, right, bottom int32 }
 
 // textMetric: TEXTMETRICW — 22 поля uint16
 type textMetric struct {
-	height, ascent, descent, leading, gridX, gridY, slope, weight, overhang, digitized, charWidth, avgCharWidth uint16
+	height, ascent, descent, leading, gridX, gridY, slope, weight, overhang, digitized, charWidth, avgCharWidth    uint16
 	abrevFace, firstChar, lastChar, defaultChar, breakChar, width0, width1, pitchAndFamily, charSlope, italicShear uint16
 }
 
@@ -125,9 +125,9 @@ type paintStruct struct {
 
 // logFont: LOGFONTW
 type logFont struct {
-	height, width, escapement, orientation, weight int32
+	height, width, escapement, orientation, weight                                              int32
 	italic, underline, strikeOut, charSet, outPrecision, clipPrecision, quality, pitchAndFamily uint8
-	faceName [32]uint16
+	faceName                                                                                    [32]uint16
 }
 
 // popupRow: строка окна. act — строку можно выбрать; yTop/yBottom задаются при
@@ -237,7 +237,7 @@ func buildPopup(st *agent.Status) {
 	// ширина: самый длинный текст; моноширинный шрифт — ширина = символов на
 	// ширину символа
 	w := minW * s
-	if n := len([]rune(popupCode)) * popupCharW[0] + 2 * padX * s; n > w {
+	if n := len([]rune(popupCode))*popupCharW[0] + 2*padX*s; n > w {
 		w = n
 	}
 	for _, m := range popupMeta {
@@ -644,10 +644,10 @@ func popupDiagnose(logf func(string)) {
 	}
 	hInst, _, _ := procGetModuleHandleW.Call(0)
 	cur, _, _ := procLoadCursorW.Call(0, uintptr(0x7F)) /*IDC_ARROW*/
-	brush, _, _ := procGetSysColorBrush.Call(2)        /*COLOR_WINDOW*/
+	brush, _, _ := procGetSysColorBrush.Call(2)         /*COLOR_WINDOW*/
 	classes := []struct {
-		name string
-		cur  uintptr
+		name  string
+		cur   uintptr
 		brush uintptr
 	}{
 		{"krot-diag-plain", 0, 0},
@@ -665,8 +665,8 @@ func popupDiagnose(logf func(string)) {
 	for _, c := range classes {
 		cls := windows.StringToUTF16Ptr(c.name)
 		r, _, e := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wndClassEx{
-			size: uint32(unsafe.Sizeof(wndClassEx{})),
-			wndProc: syscall.NewCallback(popupWndProc),
+			size:      uint32(unsafe.Sizeof(wndClassEx{})),
+			wndProc:   syscall.NewCallback(popupWndProc),
 			hInstance: hInst, hCursor: c.cur, hBack: c.brush, class: cls,
 		})))
 		logf("class " + c.name + " atom=" + fmt.Sprint(r) + " err=" + fmt.Sprint(e))
@@ -711,6 +711,6 @@ func ensurePopupClass(hInst uintptr) error {
 }
 
 var (
-	procLoadCursorW     = user32.NewProc("LoadCursorW")
+	procLoadCursorW      = user32.NewProc("LoadCursorW")
 	procGetSysColorBrush = user32.NewProc("GetSysColorBrush")
 )

@@ -30,7 +30,8 @@ import (
 // объекта; адрес из Windows-сообщения такой, и директива uintptrescapes
 // говорит компилятору не считать его мусором. Проверка vet unsafeptr этого
 // не знает, поэтому в проекте vet запускают так:
-//   GOOS=windows CGO_ENABLED=0 go vet -unsafeptr=false ./cmd/krot-agent
+//
+//	GOOS=windows CGO_ENABLED=0 go vet -unsafeptr=false ./cmd/krot-agent
 //
 //go:uintptrescapes
 func lParamPointer(lParam uintptr) unsafe.Pointer { return unsafe.Pointer(lParam) }
@@ -38,18 +39,25 @@ func lParamPointer(lParam uintptr) unsafe.Pointer { return unsafe.Pointer(lParam
 var (
 	uxtheme = windows.NewLazySystemDLL("uxtheme.dll")
 
+	// журнал measure/draw: журнал лотка идёт через handle запускающего, и по
+	// нему размеры меню не прочитать. Файл preview.log создаёт сам лоток.
+	// Ширина строки задаётся ответом на WM_MEASUREITEM; на живой машине меню
+	// рисовалось узкой полосой без текста, и по journal видно, приходят ли
+	// размеры
+	drawLogN int
+
 	menuTexts  = map[uintptr]string{}
 	menuFont   uintptr
 	menuAscent = 13
 	menuCharW  = 8
 
 	// снимок меню: путь, куда положить PNG, и размеры кадра по строкам меню
-	menuCapture      string
-	menuCaptureDone  bool
-	menuRows         int
-	menuSepCount     int
-	menuWidest       int
-	menuLastID       uintptr // последняя строка: по ней меню нарисовано целиком
+	menuCapture     string
+	menuCaptureDone bool
+	menuRows        int
+	menuSepCount    int
+	menuWidest      int
+	menuLastID      uintptr // последняя строка: по ней меню нарисовано целиком
 )
 
 // armMenuCapture: меню снят будет. Координаты — куда меню ставится; кадр
@@ -194,6 +202,13 @@ func menuTextWidth(text string) int {
 // paintMenuItem: строка меню. База та же, что у панели; акцент один — код
 // машины в сводке и подсветка выбранной строки; теней нет
 func paintMenuItem(hdc uintptr, r rectLL, text string, selected, disabled bool) {
+	// DC строки даёт система, и шрифт в нём — системный, не наш: DC строки
+	// переводится на моноширинный перед рисованием (меню без шрифта рисовало
+	// полосы без текста)
+	var oldFont uintptr
+	if menuFont != 0 {
+		oldFont, _, _ = procSelectObject.Call(hdc, menuFont)
+	}
 	x1, y1, x2, y2 := int(r.left), int(r.top), int(r.right), int(r.bottom)
 	if selected {
 		fillRect(hdc, x1, y1, x2, y2, colSurf)
@@ -223,4 +238,7 @@ func paintMenuItem(hdc uintptr, r rectLL, text string, selected, disabled bool) 
 		c = colInk3
 	}
 	drawText(hdc, x, y, value, c)
+	if oldFont != 0 {
+		procSelectObject.Call(hdc, oldFont)
+	}
 }

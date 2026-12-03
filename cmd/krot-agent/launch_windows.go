@@ -23,13 +23,44 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func launchTray(exe, dir string) error {
+func launchTray(exe, dir string) error { return launchTrayIn(exe, dir, 0) }
+
+// launchTrayIn: запуск лотка. force > 0 задаёт сеанс явно. Снимок лотка
+// работает только в сеансе с подключённым экраном: при активном RDP консольный
+// сеанс отключён, и меню в нём рисуется «в никуда» (проверено: кадр, снятый в
+// отключённом console, — тёмная полоса без строк)
+func launchTrayIn(exe, dir string, force uint32) error {
+	// сеанс console не всегда тот, где вошёл пользователь: при подключении по
+	// RDP консольный сеанс отключается, и WTSQueryUserToken на него отвечает
+	// «token that does not exist» (проверено: лоток не поднимался при
+	// активном RDP-сеансе). Перебираются все сеансы, берётся первый с токеном
 	session := windows.WTSGetActiveConsoleSessionId()
+	if force != 0 {
+		session = force
+	}
 	var user windows.Token
+	var tokenErr error
 	if err := windows.WTSQueryUserToken(session, &user); err != nil {
-		return fmt.Errorf("сеанс %d: %w", session, err)
+		tokenErr = err
+		if force != 0 {
+			return fmt.Errorf("сеанс %d: %w", session, err)
+		}
+		for s := uint32(1); s <= 64; s++ {
+			if s == session {
+				continue
+			}
+			if err := windows.WTSQueryUserToken(s, &user); err == nil {
+				session = s
+				tokenErr = nil
+				break
+			}
+		}
+	}
+	if tokenErr != nil {
+		return fmt.Errorf("ни в одном сеансе нет токена пользователя (console %d): %w", session, tokenErr)
 	}
 	defer user.Close()
+	_ = session
 	if err := enablePrivilege("SeIncreaseQuotaPrivilege"); err != nil {
 		return err
 	}
@@ -118,7 +149,7 @@ func launchPreview(exe, dir, out string) error {
 	if err := windows.CreateProcessAsUser(primary, nil, cmd, nil, nil, false, creation, env, nil, &si, &pi); err != nil {
 		return err
 	}
-	agent.AppendReportLog(dir, "launch: child pid " + fmt.Sprint(pi.ProcessId) + " сеанс " + fmt.Sprint(session))
+	agent.AppendReportLog(dir, "launch: child pid "+fmt.Sprint(pi.ProcessId)+" сеанс "+fmt.Sprint(session))
 	windows.CloseHandle(pi.Process)
 	windows.CloseHandle(pi.Thread)
 	return nil
@@ -145,6 +176,19 @@ func enablePrivilege(name string) error {
 	return nil
 }
 
+func platformLaunchTrayIn(dir string, sess uint32) int {
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := launchTrayIn(exe, dir, sess); err != nil {
+		fmt.Fprintln(os.Stderr, "лоток: "+err.Error())
+		return 1
+	}
+	return 0
+}
+
 func platformLaunchTray(dir string) int {
 	exe, err := os.Executable()
 	if err != nil {
@@ -167,13 +211,13 @@ func platformLaunchPreview(dir, out string) int {
 	// родитель работает от SYSTEM: его stdout в редирект задачи приходит только
 	// после завершения, и провал CreateProcessAsUser виден только в журнале
 	// службы. Логируем каждый шаг: сеанс, токен, запуск
-	agent.AppendReportLog(dir, "launch: сеанс " + fmt.Sprint(windows.WTSGetActiveConsoleSessionId()))
+	agent.AppendReportLog(dir, "launch: сеанс "+fmt.Sprint(windows.WTSGetActiveConsoleSessionId()))
 	if err := launchPreview(exe, dir, out); err != nil {
 		agent.AppendReportLog(dir, "launch: "+err.Error())
 		fmt.Fprintln(os.Stderr, "снимок: "+err.Error())
 		return 1
 	}
-	agent.AppendReportLog(dir, "launch: child запущен, снимок " + out)
+	agent.AppendReportLog(dir, "launch: child запущен, снимок "+out)
 	fmt.Println("окно нарисовано, снимок " + out)
 	return 0
 }
@@ -192,7 +236,7 @@ func platformPreview(dir, out string) int {
 	if st, statErr := os.Stat(out); statErr == nil {
 		n = int(st.Size())
 	}
-	agent.AppendPreviewLog(dir, "preview: снимок " + out + ", " + fmt.Sprint(n) + " байт")
+	agent.AppendPreviewLog(dir, "preview: снимок "+out+", "+fmt.Sprint(n)+" байт")
 	fmt.Println("снимок: " + out + ", " + fmt.Sprint(n) + " байт")
 	return 0
 }

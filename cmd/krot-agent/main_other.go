@@ -33,6 +33,8 @@ func platformUninstall(dir string) int {
 	return 1
 }
 
+func platformLaunchTrayIn(dir string, sess uint32) int { return platformLaunchTray(dir) }
+
 func platformLaunchTray(dir string) int {
 	fmt.Fprintln(os.Stderr, "агент работает на Windows")
 	return 1

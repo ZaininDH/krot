@@ -10,6 +10,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/ZaininDH/krot/internal/agent"
@@ -98,6 +99,19 @@ func run(args []string) int {
 		return trayMain(dir)
 	case "tray-launch":
 		return platformLaunchTray(dir)
+	case "tray-launch-sess":
+		// лоток в указанный сеанс: снимок меню ловится только в сеансе с
+		// подключённым экраном, и при активном RDP это rdp-сеанс, не console
+		if len(args) < 2 {
+			fmt.Println("нужен номер сеанса")
+			return 1
+		}
+		id, err := strconv.Atoi(args[1])
+		if err != nil {
+			fmt.Println("номер сеанса: " + err.Error())
+			return 1
+		}
+		return platformLaunchTrayIn(dir, uint32(id))
 	case "tray-probe":
 		platformTrayProbe(dir)
 		fmt.Println("журнал: " + agent.ProbeLogPath(dir))

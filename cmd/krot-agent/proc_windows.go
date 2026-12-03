@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -106,7 +107,22 @@ func probeKrotProcs(exePath string, log func(string)) {
 	var e windows.ProcessEntry32
 	e.Size = uint32(unsafe.Sizeof(e))
 	found := 0
+	// счёт всех процессов: проба, где лоток не находится, обязана показать,
+	// что снимок вообще перечисляет процессы интерактивного сеанса. На живой
+	// машине проба видела только сеанс 0, а лоток в сеансе RDP работал
+	total, interactive := 0, 0
+	var names []string
 	for err := windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		total++
+		var sess uint32
+		windows.ProcessIdToSessionId(e.ProcessID, &sess)
+		if sess != 0 {
+			interactive++
+			if len(names) < 40 {
+				names = append(names, fmt.Sprintf("pid %d сеанс %d %s", e.ProcessID, sess,
+					strings.ToLower(windows.UTF16ToString(e.ExeFile[:]))))
+			}
+		}
 		p := procImageName(e.ProcessID)
 		if p == "" {
 			// путь недоступен: имя процесса из снимка
@@ -115,8 +131,6 @@ func probeKrotProcs(exePath string, log func(string)) {
 		if !strings.Contains(p, "krot") {
 			continue
 		}
-		var sess uint32
-		windows.ProcessIdToSessionId(e.ProcessID, &sess)
 		kind := "прочий"
 		switch p {
 		case want:

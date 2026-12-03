@@ -61,54 +61,54 @@ var (
 const (
 	wmDestroy       = 0x0002
 	wmClose         = 0x0010
-	wmTimer         = 0x0111
+	wmTimer         = 0x0113
 	wmUserTray      = 0x0400
 	wmLButtonUp     = 0x0202
 	wmRButtonUp     = 0x0204
 	wmLButtonDblClk = 0x0203
 
-	nimAdd      = 0
-	nimModify   = 1
-	nimDelete   = 2
-	nimSetVer   = 4
-	nifMessage  = 0x1
-	nifIcon     = 0x2
-	nifTip      = 0x4
-	nifShowTip  = 0x40
-	version4    = 4
-	tpmRetup    = 0x100
-	tpmRight    = 0x8
-	hwndMessage = uintptr(0xFFFFFFFFFFFFFFFA)
-	iconSize    = 16
-	menuSend    = 1
-	menuPanel   = 2
-	menuExit    = 3
-	menuUpdate  = 4
-	menuInfo    = 5 // строка-сводка: её нельзя выбрать
-	mfGrayed    = 0x1
-	mfDisabled  = 0x2
-	mfSeparator = 0x800
-	mfOwnerDraw = 0x1000
-	odsSelected = 0x0001
-	odsChecked  = 0x0008
-	odsDisabled = 0x0004
-	wmMeasureItem = 0x002D
-	wmDrawItem    = 0x002F
+	nimAdd        = 0
+	nimModify     = 1
+	nimDelete     = 2
+	nimSetVer     = 4
+	nifMessage    = 0x1
+	nifIcon       = 0x2
+	nifTip        = 0x4
+	nifShowTip    = 0x40
+	version4      = 4
+	tpmRetup      = 0x100
+	tpmRightBtn   = 0x2
+	hwndMessage   = uintptr(0xFFFFFFFFFFFFFFFA)
+	iconSize      = 16
+	menuSend      = 1
+	menuPanel     = 2
+	menuExit      = 3
+	menuUpdate    = 4
+	menuInfo      = 5 // строка-сводка: её нельзя выбрать
+	mfGrayed      = 0x1
+	mfDisabled    = 0x2
+	mfSeparator   = 0x800
+	mfOwnerDraw   = 0x1000
+	odsSelected   = 0x0001
+	odsChecked    = 0x0008
+	odsDisabled   = 0x0004
+	wmMeasureItem = 0x002C
+	wmDrawItem    = 0x002B
 	// ordinal-экспорты uxtheme.dll: публичных имён нет,Explorer и Electron их
 	// используют; 135 = SetPreferredAppMode, 136 = FlushMenuThemes
 	ordSetPreferredAppMode = 135
 	ordFlushMenuThemes     = 136
 	appModeForceDark       = 2
-	menuGutter = 22 // левое поле строки: место под галочку, рисуем свою полосу
-	menuPad    = 4
-	menuRowH   = 30
+	menuGutter             = 22 // левое поле строки: место под галочку, рисуем свою полосу
+	menuPad                = 4
+	menuRowH               = 30
 	// кадр снимка меню: рамка темы и разделители. Величины приблизительные —
 	// кадр берётся с запасом, лишнее по краи не исказит рисунок
-	menuBorder   = 6
-	menuSepH     = 9
-	menuCaptureX = 60  // меню ставится сюда, чтобы кадр целиком влез в экран
-	menuCaptureY = 60
-	menuCaptureMs = 400
+	menuBorder     = 6
+	menuSepH       = 9
+	menuCaptureX   = 60 // меню ставится сюда, чтобы кадр целиком влез в экран
+	menuCaptureY   = 60
+	menuCaptureMs  = 400
 	captureTimerID = 8
 	previewTimerID = 7
 	previewPollMs  = 10000
@@ -208,7 +208,9 @@ func trayMain(dir string) int {
 	trayWnd = hwnd
 	// снимок окна лотка рисует этот процесс: только он сидит в интерактивном
 	// сеансе. Служба просит снимок флагом, лоток проверяет флаг по таймеру
-	procSetTimer.Call(hwnd, uintptr(previewTimerID), uintptr(previewPollMs), 0)
+	tid, _, _ := procSetTimer.Call(hwnd, uintptr(previewTimerID), uintptr(previewPollMs), 0)
+	agent.AppendPreviewLog(dir, fmt.Sprintf("таймер снимка: id=%d hwnd=%#x tid=%#x poll=%d",
+		previewTimerID, hwnd, tid, previewPollMs))
 
 	trayNID = notifyIconData{}
 	trayNID.cbSize = uint32(unsafe.Sizeof(trayNID))
@@ -284,16 +286,38 @@ func trayMain(dir string) int {
 
 // trayWndProc: разбор сообщений. События мыши приходят в wmUserTray,
 // параметр — код события
+// msgLogN: журнал сообщений окна лотка. Флаг снимка и размеры owner-draw строк
+// приходят через сообщения, и по журналу лотка их не видно: журнал пишется
+// через handle запускающего. preview.log создаёт сам лоток, и по нему видно,
+// какие сообщения доходят (проверено: MEASUREITEM/DRAWITEM/WM_TIMER не
+// доходят, и preview.log пустой)
+var msgLogN int
+
 func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
+	if msgLogN < 20 && trayDir != "" {
+		msgLogN++
+		agent.AppendPreviewLog(trayDir, fmt.Sprintf("msg pid=%d %#x w=%#x hwnd=%#x", os.Getpid(), msg, wParam, hwnd))
+	}
 	switch msg {
 	case wmMeasureItem:
 		// строка меню рисуется нами: система спрашивает размер
 		mi := (*measureStruct)(lParamPointer(lParam))
 		mi.itemWidth = uint32(menuTextWidth(menuTexts[uintptr(mi.itemID)]))
 		mi.itemHeight = menuRowH
+		if drawLogN < 12 && trayDir != "" {
+			drawLogN++
+			agent.AppendPreviewLog(trayDir, fmt.Sprintf("measure id=%#x w=%d h=%d", mi.itemID,
+				mi.itemWidth, mi.itemHeight))
+		}
 		return 0
 	case wmDrawItem:
 		di := (*drawStruct)(lParamPointer(lParam))
+		if drawLogN < 12 && trayDir != "" {
+			drawLogN++
+			agent.AppendPreviewLog(trayDir, fmt.Sprintf("draw id=%#x st=%#x x=%d y=%d w=%d h=%d",
+				di.itemID, di.itemState, di.rcItem.left, di.rcItem.top,
+				di.rcItem.right-di.rcItem.left, di.rcItem.bottom-di.rcItem.top))
+		}
 		paintMenuItem(di.hDC, di.rcItem, menuTexts[uintptr(di.itemID)],
 			di.itemState&odsSelected != 0, di.itemState&odsDisabled != 0)
 		if menuCapture != "" && !menuCaptureDone && uintptr(di.itemID) == menuLastID {
@@ -444,7 +468,7 @@ func showMenu(hwnd uintptr) uintptr {
 	// лоток из окна только для сообщений: без foreground меню появляется и
 	// закрывается само, кликабельности нет
 	procSetForegroundWindow.Call(hwnd)
-	item, _, _ := procTrackPopupMenu.Call(hMenu, tpmRight|tpmRetup, uintptr(pt.x), uintptr(pt.y), 0, hwnd, 0)
+	item, _, _ := procTrackPopupMenu.Call(hMenu, tpmRightBtn|tpmRetup, uintptr(pt.x), uintptr(pt.y), 0, hwnd, 0)
 	procKillTimer.Call(hwnd, uintptr(captureTimerID))
 	procDestroyMenu.Call(hMenu)
 	if trayDeps != nil {
