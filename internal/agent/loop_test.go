@@ -1,0 +1,235 @@
+package agent
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/ZaininDH/krot/internal/api"
+)
+
+// Deps с подставным collector'ом и часами: цикл проверяется без Windows.
+func testDeps(t *testing.T, tr *fakeTransport) *Deps {
+	t.Helper()
+	dir := t.TempDir()
+	statePath := dir + "/agent.json"
+	queuePath := dir + "/queue.json"
+	st := &State{}
+	return &Deps{
+		State: st, StatePath: statePath, QueuePath: queuePath,
+		Transport: tr, Hostname: "DESKTOP-DF6TRRN",
+		Collect:      func() ([]byte, error) { return fixture(t, fixMeow), nil },
+		Now:          func() time.Time { return time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC) },
+		AgentVersion: "1.0.0",
+		Config:       &api.ConfigDoc{IntervalSec: 7200, ConfigVersion: 1},
+	}
+}
+
+// первый прогон: agent.json ещё нет → enroll, uuid и credential появляются,
+// файл записывается
+func TestRunOnceEnrollsAndSaves(t *testing.T) {
+	tr := &fakeTransport{AcceptAll: true, replies: []*Response{
+		reply(200, `{"device_code":"KR-ABCD","credential":"krt1_0000dead","state":"pending"}`),
+	}}
+	d := testDeps(t, tr)
+	if err := RunOnce(d); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	st, err := LoadState(d.StatePath)
+	if err != nil {
+		t.Fatalf("agent.json не записан: %v", err)
+	}
+	if st.Credential != "krt1_0000dead" || st.Code != "KR-ABCD" {
+		t.Fatalf("состояние: %+v", st)
+	}
+	if tr.calls[0].Path != "/api/v1/enroll" {
+		t.Fatalf("первым ушёл %s", tr.calls[0].Path)
+	}
+	if tr.calls[1].Path != "/api/v1/report" {
+		t.Fatalf("вторым ушёл %s", tr.calls[1].Path)
+	}
+	if tr.calls[1].Cred != "krt1_0000dead" {
+		t.Fatalf("репорт без credential: %q", tr.calls[1].Cred)
+	}
+}
+
+// цикл не меняет agent.json после enroll: идентичность машины остаётся
+// (spec §18). Файл должен остаться байт в байт.
+func TestRunLoopDoesNotRewriteAgentJSON(t *testing.T) {
+	tr := &fakeTransport{AcceptAll: true, replies: []*Response{
+		reply(200, `{"device_code":"KR-ABCD","credential":"krt1_0000dead","state":"approved"}`),
+	}}
+	d := testDeps(t, tr)
+	if err := RunOnce(d); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(d.StatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RunOnce(d); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(d.StatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatalf("agent.json переписан циклом:\n%q\n%q", before, after)
+	}
+	// enroll был один: второй прогон не стучится на enroll
+	enrolls := 0
+	for _, c := range tr.calls {
+		if c.Path == "/api/v1/enroll" {
+			enrolls++
+		}
+	}
+	if enrolls != 1 {
+		t.Fatalf("enroll вызван %d раз, нужен один", enrolls)
+	}
+	if tr.calls[1].Path != "/api/v1/report" {
+		t.Fatalf("вторым ушёл %s", tr.calls[1].Path)
+	}
+}
+
+// очередь между запусками службы: непринятый снимок остаётся на диске и
+// уходит при следующем прогоне (spec §6)
+func TestQueueSurvivesBetweenRuns(t *testing.T) {
+	tr := &fakeTransport{AcceptAll: true, replies: []*Response{
+		reply(200, `{"device_code":"KR-ABCD","credential":"krt1_0000dead","state":"approved"}`),
+		reply(403, `{"error":{"code":"device_pending","message":"одобрения нет"}}`),
+	}}
+	d := testDeps(t, tr)
+	if err := RunOnce(d); err != nil {
+		t.Fatal(err)
+	}
+	q, err := LoadQueue(d.QueuePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(q) != 1 {
+		t.Fatalf("после pending очередь %d", len(q))
+	}
+	// второй прогон: тот же снимок + новый, принятым становится батч
+	if err := RunOnce(d); err != nil {
+		t.Fatal(err)
+	}
+	body := tr.calls[2].Body
+	var req struct {
+		Reports []json.RawMessage `json:"reports"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatal(err)
+	}
+	if len(req.Reports) != 2 {
+		t.Fatalf("батч %d снимков, ожидалось 2 (старый из очереди + новый)", len(req.Reports))
+	}
+	q, err = LoadQueue(d.QueuePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// оба приняты: старый из offline-окна и новый; очередь пуста
+	if len(q) != 0 {
+		t.Fatalf("принятые не сняты: %d", len(q))
+	}
+}
+
+// отзыв credential: очередь снимается, больше ничего не отправляется
+func TestRunStopsAfterCredentialRevoked(t *testing.T) {
+	tr := &fakeTransport{replies: []*Response{
+		reply(200, `{"device_code":"KR-ABCD","credential":"krt1_0000dead","state":"approved"}`),
+		reply(401, `{"error":{"code":"credential_expired","message":"credential отозван"}}`),
+	}}
+	d := testDeps(t, tr)
+	if err := RunOnce(d); err != nil {
+		t.Fatal(err)
+	}
+	if !d.Stopped {
+		t.Fatal("после отзыва цикл не остановлен")
+	}
+	q, err := LoadQueue(d.QueuePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(q) != 0 {
+		t.Fatalf("очередь не снята: %d", len(q))
+	}
+	// следующий прогон не отправляет ничего: запросов больше нет
+	if err := RunOnce(d); err != nil {
+		t.Fatal(err)
+	}
+	if len(tr.calls) != 2 {
+		t.Fatalf("отправка после отзыва: %d вызовов", len(tr.calls))
+	}
+}
+
+// report-now: один снимок, без enroll, если credential уже есть
+func TestReportNowWithoutEnroll(t *testing.T) {
+	st := &State{UUID: "11111111-1111-1111-1111-111111111111", Credential: "krt1_0000dead", Code: "KR-ABCD"}
+	tr := &fakeTransport{AcceptAll: true}
+	d := testDeps(t, tr)
+	d.State = st
+	if err := RunOnce(d); err != nil {
+		t.Fatal(err)
+	}
+	if len(tr.calls) != 1 {
+		t.Fatalf("вызовов %d, нужен один report", len(tr.calls))
+	}
+	if tr.calls[0].Path != "/api/v1/report" {
+		t.Fatalf("путь %s", tr.calls[0].Path)
+	}
+}
+
+// collector не отработал — агент не падает и не отправляет пустой снимок
+func TestRunOnceCollectorFailure(t *testing.T) {
+	tr := &fakeTransport{AcceptAll: true, replies: []*Response{
+		reply(200, `{"device_code":"KR-ABCD","credential":"krt1_0000dead","state":"approved"}`),
+	}}
+	d := testDeps(t, tr)
+	if err := RunOnce(d); err != nil {
+		t.Fatal(err)
+	}
+	d.Collect = func() ([]byte, error) { return nil, fmt.Errorf("powershell не отработал") }
+	if err := RunOnce(d); err == nil {
+		t.Fatal("пустой прогон принят")
+	}
+	if len(tr.calls) != 2 {
+		t.Fatalf("репорт ушёл при битом collector'е: %d", len(tr.calls))
+	}
+}
+
+// цикл: первый репорт сразу, затем по interval; stop-канал останавливает
+func TestRunLoopReportsAtStartAndStops(t *testing.T) {
+	tr := &fakeTransport{AcceptAll: true, replies: []*Response{
+		reply(200, `{"device_code":"KR-ABCD","credential":"krt1_0000dead","state":"approved"}`),
+	}}
+	d := testDeps(t, tr)
+	// fake clock: тик приходит сразу; stop закрыт заранее — цикл должен
+	// сделать репорт при старте и выйти, не дождавшись интервала
+	d.Tick = func(dur time.Duration) <-chan time.Time {
+		ch := make(chan time.Time, 1)
+		ch <- time.Now()
+		return ch
+	}
+	stop := make(chan struct{})
+	close(stop)
+	RunLoop(d, stop)
+	if len(tr.calls) < 2 {
+		t.Fatalf("репортов послано: %d, нужен репорт при старте", len(tr.calls))
+	}
+}
+
+// интервал из конфигурации: без конфигурации агент использует дефолт (spec §4)
+func TestIntervalFromConfig(t *testing.T) {
+	if got := Interval(&api.ConfigDoc{IntervalSec: 7200}); got != 7200*time.Second {
+		t.Fatalf("interval %v", got)
+	}
+	if got := Interval(&api.ConfigDoc{IntervalSec: 0}); got != DefaultInterval {
+		t.Fatalf("пустая конфигурация: %v", got)
+	}
+	if got := Interval(nil); got != DefaultInterval {
+		t.Fatalf("без конфигурации: %v", got)
+	}
+}

@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -13,6 +15,9 @@ import (
 type fakeTransport struct {
 	replies []*Response
 	calls   []Call
+	// AcceptAll: report принимается целиком — sha256 считается по телу запроса,
+	// как это делает сервер. Очередь сокращается по-настоящему.
+	AcceptAll bool
 }
 
 type Call struct {
@@ -23,12 +28,41 @@ type Call struct {
 
 func (f *fakeTransport) Post(path string, body []byte, cred string) (*Response, error) {
 	f.calls = append(f.calls, Call{Path: path, Body: body, Cred: cred})
-	if len(f.replies) == 0 {
-		return nil, errors.New("network down")
+	// очередь ответов важнее: тест задаёт конкретный отказ (pending, отзыв,
+	// лимит); AcceptAll отвечает только когда отказов не задано
+	if len(f.replies) > 0 {
+		r := f.replies[0]
+		f.replies = f.replies[1:]
+		return r, nil
 	}
-	r := f.replies[0]
-	f.replies = f.replies[1:]
-	return r, nil
+	if f.AcceptAll && path == "/api/v1/report" {
+		return acceptBody(body), nil
+	}
+	return nil, errors.New("network down")
+}
+
+// acceptBody: accepted[] по sha256 каждого снимка в теле запроса
+func acceptBody(body []byte) *Response {
+	var req struct {
+		Reports []json.RawMessage `json:"reports"`
+	}
+	out := []map[string]any{}
+	if json.Unmarshal(body, &req) == nil {
+		for _, raw := range req.Reports {
+			sum := sha256.Sum256(raw)
+			out = append(out, map[string]any{"accepted": map[string]string{
+				"status": "ok", "sha256": fmt.Sprintf("%x", sum)}})
+		}
+	}
+	return reply(200, string(mustJSON(map[string]any{"accepted": out})))
+}
+
+func mustJSON(v any) []byte {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return raw
 }
 
 func reply(status int, body string) *Response {
