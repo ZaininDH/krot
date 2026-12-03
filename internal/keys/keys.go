@@ -141,6 +141,10 @@ func (k *Keyring) Authorize(role string, pub ed25519.PublicKey, version int, sig
 	if !ValidRole(role) {
 		return fmt.Errorf("роль %q не подписывается root-ключом", role)
 	}
+	if len(k.Keys[RoleRoot]) == 0 {
+		// root не зарегистрирован: доверия нет, подпись проверять нечем
+		return ErrNotAuthorized
+	}
 	if version <= k.AuthVer[role] {
 		return fmt.Errorf("версия авторизации %d не выше принятой %d: %w", version, k.AuthVer[role], ErrVersionRegress)
 	}

@@ -168,3 +168,20 @@ func TestKeyringRoundTrip(t *testing.T) {
 		t.Fatalf("keyring without root: %v", err)
 	}
 }
+
+// root не зарегистрирован — подпись не проверяется, паники нет: пустое кольцо
+// означает «доверяем никому» (spec §4).
+func TestAuthorizeWithoutRoot(t *testing.T) {
+	ring := NewKeyring()
+	cfg, err := Gen("config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := Gen("root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ring.Authorize("config", cfg.Public, 1, "", root.Priv); err == nil {
+		t.Fatal("авторизация без root принята")
+	}
+}
