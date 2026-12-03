@@ -157,6 +157,7 @@ func platformInstall(dir string) int {
 		agent.AppendInstallLog(dir, "старт службы: "+err.Error())
 		agent.AppendInstallLog(dir, svcDiag(exeDir))
 		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, "служба зарегистрирована и поднимется при перезагрузке; проверить: sc query krot-agent")
 		return 1
 	}
 	agent.AppendInstallLog(dir, "служба установлена: "+dst)
@@ -231,24 +232,53 @@ func runCmd(name string, args ...string) string {
 	return text
 }
 
-// hardenExeDir: явный DACL каталога агента. Пустая строка — успех.
+// hardenExeDir: явный DACL каталога агента — система и администраторы полный
+// доступ, пользователи чтение и выполнение. Наследуемый DACL Program Files на
+// части машин даёт обычным пользователям запись, и диспетчер служб отказывает
+// службе с таким путём бинарника в старте (Access is denied). Явный DACL без
+// записи для пользователей проходит проверку пути. Пустая строка — успех.
 func hardenExeDir(dir string) string {
-	msg := runCmd("icacls", dir, "/quiet", "/inheritance:r",
-		"/grant:r", `SYSTEM:(OI)(CI)F`,
-		"/grant:r", `BUILTIN\Administrators:(OI)(CI)F`,
-		"/grant:r", `BUILTIN\Users:(OI)(CI)RX`)
-	if msg == "" {
-		return ""
+	var entries []windows.EXPLICIT_ACCESS
+	for _, e := range []struct {
+		sidType windows.WELL_KNOWN_SID_TYPE
+		access  windows.ACCESS_MASK
+	}{
+		{windows.WinLocalSystemSid, windows.GENERIC_ALL},
+		{windows.WinBuiltinAdministratorsSid, windows.GENERIC_ALL},
+		{windows.WinBuiltinUsersSid, windows.GENERIC_READ | windows.GENERIC_EXECUTE},
+	} {
+		sid, err := windows.CreateWellKnownSid(e.sidType)
+		if err != nil {
+			return "даcl " + dir + ": " + err.Error()
+		}
+		entries = append(entries, windows.EXPLICIT_ACCESS{
+			AccessPermissions: e.access,
+			AccessMode:        windows.GRANT_ACCESS,
+			Inheritance:       windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE,
+			Trustee: windows.TRUSTEE{
+				TrusteeForm:  windows.TRUSTEE_IS_SID,
+				TrusteeType:  windows.TRUSTEE_IS_UNKNOWN,
+				TrusteeValue: windows.TrusteeValueFromSID(sid),
+			},
+		})
 	}
-	return "даcl " + dir + ": " + msg
+	acl, err := windows.ACLFromEntries(entries, nil)
+	if err != nil {
+		return "даcl " + dir + ": " + err.Error()
+	}
+	if err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		nil, nil, acl, nil); err != nil {
+		return "даcl " + dir + ": " + err.Error()
+	}
+	return ""
 }
 
-// svcDiag: почему служба не стартовала. Код ошибки Win32 + дескриптор
-// безопасности службы + фактический DACL каталога. Всё в журнал установки:
-// на чужой машине это единственное, что можно прочитать удалённо.
+// svcDiag: почему служба не стартовала. Код Win32 в тексте ошибки +
+// дескриптор безопасности службы. Всё ASCII: это единственное, что можно
+// прочитать на чужой машине удалённо.
 func svcDiag(exeDir string) string {
-	return "диагностика службы: " + runCmd("sc.exe", "sdshow", serviceName) +
-		" | каталог: " + runCmd("icacls", exeDir)
+	return "диагностика службы: " + runCmd("sc.exe", "sdshow", serviceName)
 }
 
 func startService() error {
