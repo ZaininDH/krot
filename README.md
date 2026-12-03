@@ -25,12 +25,17 @@ KROT_GITHUB_TOKEN=<токен GitHub>
 Каталог `/opt/krot/data` принадлежит пользователю контейнера (`65532:65532` —
 `nonroot` в distroless). Каталог, созданный root'ом, контейнер не использует.
 
-Первый аккаунт панели:
+Аккаунты панели (пароль не короче 10 знаков):
 
 ```
 docker run --rm -v /opt/krot/data:/data --env-file /root/.secrets/krot/container.env \
   --entrypoint /krot krot admin add <login> <пароль≥10> operator
+docker run --rm -v /opt/krot/data:/data --env-file /root/.secrets/krot/container.env \
+  --entrypoint /krot krot admin passwd <login> <пароль≥10>
 ```
+
+Пароль первого аккаунта записан в `/root/.secrets/krot/panel_admin` (600).
+Пароль меняется командой `admin passwd`, аккаунт не пересоздаётся.
 
 ## Ключи
 
@@ -76,7 +81,9 @@ krot geo-update -from GeoLite2-City.mmdb
 
 ```
 krot serve                        панель и API на одном порту (--port, --panel)
+krot serve --insecure-cookie      cookie без Secure: локальный http без TLS
 krot admin add <login> <пароль> [role]
+krot admin passwd <login> <пароль>
 krot keygen <root|config|release>
 krot authorize <config|release>
 krot sign <key> <file>
@@ -96,21 +103,36 @@ go test ./...
 bash scripts/e2e.sh
 ```
 
-`scripts/e2e.sh` поднимает сервер на временном каталоге и проходит: keygen →
-admin → гео → enroll → report до одобрения → login → approve → report →
-duplicate → поля → карточка → сводка → CSV → viewer (403) → блок с причиной →
-отзыв credential → ключи → export/import.
+`scripts/e2e.sh` поднимает сервер на временном каталоге и свободном порту
+(`PORT`, по умолчанию 8060 — 8010 занят продактив-контейнером) и проходит:
+keygen → admin → гео → статика панели → enroll → report до одобрения → login →
+approve → report → duplicate → поля → карточка → сводка → CSV → viewer (403) →
+блок с причиной → отзыв credential → ключи → export/import.
 
-## Плита
+## Панель
 
-Панель собирается в `web/dist` (`npm run build`) и попадает в образ; без сборки
-каталог пустой, панель не отдаётся, API работает.
+Панель собирается в `web/dist` (`npm run build`) и лежит в репозитории, чтобы
+`docker build` не требовал npm. Тот же бинарник отдаёт статику и API
+(`serve --panel /panel`); маршруты — hash (`#/devices`, `#/device/KR-7F3K`),
+поэтому серверу не нужен SPA-fallback. Экраны: список машин, карточка, события,
+справочники (поля/люди/помещения), пользователи, конфигурация, выгрузка.
+
+Роли: `viewer` читает, `operator` изменяет. Кнопок изменений у `viewer` нет —
+панель их не рисует, сервер отвечает 403. Сессия — httpOnly cookie
+(`SameSite=Strict`), изменения требуют `X-CSRF-Token` из second-cookie. За TLS
+(Nginx Proxy Manager) cookie стоят `Secure`; локальный http без TLS требует
+`--insecure-cookie`, иначе браузер cookie не принимает.
+
+Список машин содержит подсказки по каждой машине (CPU, RAM, свободно,
+пользователь, город/помещение, владелец, RustDesk) одним запросом: панель не
+делает N запросов. Второстепенные колонки на узком экране скрываются, таблица
+скроллится; код машины и hostname не рвём.
 
 ## Что пока не сделано
 
-- Прокси-хост `krot.zaininlab.ru → http 127.0.0.1:8010` в Nginx Proxy Manager и
-  сертификат Let's Encrypt: без него `https://krot.zaininlab.ru/` отвечает
-  `tlsv1 unrecognized name`. A-запись DNS уже есть.
-- Панель (UI): API готов, сборка `web/dist` не собрана.
+- Прокси-хост `krot.zaininlab.ru → http 192.168.1.35:8010` в Nginx Proxy
+  Manager и сертификат Let's Encrypt: без него `https://krot.zaininlab.ru/`
+  отвечает `tlsv1 unrecognized name`. A-запись DNS уже есть. Хост в NPM — общее
+  инфраструктурное изменение, оно делается по явной команде владельца.
 - Агент Windows (`cmd/krot-agent`) и страница релизов.
-- Лицензионный ключ MaxMind.
+- Лицензионный ключ MaxMind: гео работает на тестовой базе.

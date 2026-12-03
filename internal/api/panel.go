@@ -596,6 +596,10 @@ func (s *Server) deleteLocation(w http.ResponseWriter, r *http.Request) {
 }
 
 // addUser: панель создаёт аккаунты; пароль проходит bcrypt, из ответа
+// MinPasswordLength: панель и CLI Require одно и то же — пароль аккаунта
+// панели не короче 10 знаков (spec §10).
+const MinPasswordLength = 10
+
 // хеш не выходит (spec §10).
 func (s *Server) addUser(w http.ResponseWriter, r *http.Request) {
 	var body struct {
@@ -606,7 +610,7 @@ func (s *Server) addUser(w http.ResponseWriter, r *http.Request) {
 	if !s.body(w, r, &body) {
 		return
 	}
-	if body.Login == "" || len(body.Password) < 10 {
+	if body.Login == "" || len(body.Password) < MinPasswordLength {
 		WriteError(w, r, ErrFieldValidation.WithMessage("пароль: не короче 10 знаков, login обязателен"))
 		return
 	}

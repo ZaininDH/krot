@@ -59,6 +59,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, `krot <команда>
   serve                     сервер: панель и API на одном порту
   admin add <login> <пароль> [role]   первый аккаунт панели
+  admin passwd <login> <пароль>       сменить пароль аккаунта панели
   keygen <root|config|release>        ключ роли
   sign <key> <file>                   подпись Ed25519
   verify <key> <file> <sig>           проверка подписи
@@ -188,6 +189,27 @@ func serve() {
 }
 
 func admin(args []string) {
+	// passwd: пароль аккаунта панели меняется без пересоздания (login
+	// уникальный). Пароль та же длина, что требует панель.
+	if len(args) >= 3 && args[0] == "passwd" {
+		if len(args[2]) < api.MinPasswordLength {
+			fatal(fmt.Errorf("пароль не короче %d знаков", api.MinPasswordLength))
+		}
+		st := openStore()
+		user, err := st.UserByLogin(args[1])
+		if err != nil {
+			fatal(err)
+		}
+		hash, err := bcrypt.GenerateFromPassword([]byte(args[2]), bcrypt.DefaultCost)
+		if err != nil {
+			fatal(err)
+		}
+		if err := st.UpdateUserPassword(user.ID, string(hash)); err != nil {
+			fatal(err)
+		}
+		fmt.Printf("пароль %s обновлён, роль %s\n", user.Login, user.Role)
+		return
+	}
 	if len(args) < 3 || args[0] != "add" {
 		usage()
 		os.Exit(2)
