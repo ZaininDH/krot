@@ -35,6 +35,13 @@ func TestExportImportMovesDevicesAndCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	g, err := src.AddGroup(DeviceGroup{Name: "Офис МСК", Description: "столица"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := src.SetDeviceGroup(d1.ID, g.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err := src.SetFieldValue(FieldValue{DeviceID: d1.ID, FieldDefID: def.ID, Value: "1",
 		UpdatedBy: "boss", UpdatedAt: "2026-12-02T10:00:00Z"}); err != nil {
 		t.Fatal(err)
@@ -76,6 +83,16 @@ func TestExportImportMovesDevicesAndCredentials(t *testing.T) {
 	values, _ := dst.ListFieldValues(got.ID)
 	if len(values) != 1 || values[0].Value != "1" {
 		t.Fatalf("field value lost: %v", values)
+	}
+	groups, err := dst.ListGroups()
+	if err != nil || len(groups) != 1 {
+		t.Fatalf("groups lost on import: %v %v", groups, err)
+	}
+	if groups[0].Name != "Офис МСК" || groups[0].Description != "столица" || groups[0].ID != g.ID {
+		t.Fatalf("group changed on import: %+v", groups[0])
+	}
+	if got.GroupID != g.ID {
+		t.Fatalf("device group_id lost on import: %+v", got)
 	}
 	user, err := dst.UserByLogin("boss")
 	if err != nil || user.PasswordHash != "$2a$10$hash" {

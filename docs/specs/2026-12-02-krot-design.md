@@ -288,7 +288,7 @@ POST   /admin/installer/code        enroll-код для установки бе
 Панель: cookie `httpOnly`, `SameSite=Strict`, запись требует `X-CSRF`; `viewer` читает,
 `operator` правит, подтверждает, отзывает. Первый аккаунт — CLI `krot admin add <login>`.
 
-### Коды ошибок (одиннадцать)
+### Коды ошибок (двенадцать)
 
 | code | HTTP | Смысл |
 |---|---|---|
@@ -303,6 +303,7 @@ POST   /admin/installer/code        enroll-код для установки бе
 | `body_too_large` | 413 | > 1 MiB |
 | `release_unavailable` | 503 | канал не читается, кеш пуст |
 | `role_required` | 403 | панель: запись требует роли `operator` |
+| `invalid_credentials` | 401 | панель: неизвестное имя или пароль при входе |
 
 Формат: `{ "error": { "code": "…", "message": "…", "request_id": "…" } }`. Агент разбирает
 `code`, человеку — `message`.
@@ -384,7 +385,7 @@ ZaininDH/krot/
 | Уровень | Что проверяется |
 |---|---|
 | Go unit | валидация значений по типам полей, diff снимков, дедуп по sha256, семантика очереди и состояния доставки по endpoint, переходы состояний, проверка подписи и монотонности версии (принять/отвергнуть) |
-| HTTP интеграция (httptest + temp SQLite) | enroll → approve → report; одиннадцать кодов; лимиты; `X-Request-Id`; `413` |
+| HTTP интеграция (httptest + temp SQLite) | enroll → approve → report; двенадцать кодов; лимиты; `X-Request-Id`; `413` |
 | Подписи | CLI signing: подписать/проверить, подделка отвергнута, ротация Config-ключа Root'ом, откат версии отвергнут |
 | Сбор на живой машине | `krot.exe --collect-json out.json` по WinRM на MeowPC (192.168.1.108): обязательные поля непустые, WMI в контексте службы, EDID читается, RustDesk ID прочитан. Отделяет «собралось» от «дошло» |
 | Панель | скриншоты chrome-headless-shell по состояниям: пусто, skeleton, offline, отказ валидации, pending, config_rejected |

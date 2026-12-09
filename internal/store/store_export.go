@@ -19,6 +19,7 @@ type Dump struct {
 	FieldValues []FieldValue  `json:"field_values"`
 	People      []Person      `json:"people"`
 	Locations   []Location    `json:"locations"`
+	Groups      []DeviceGroup `json:"groups"`
 	Users       []UserRow     `json:"users"`
 	Events      []Event       `json:"events"`
 	GeoCache    []GeoRow      `json:"geo_cache"`
@@ -150,6 +151,10 @@ func (s *sqlStore) dump() (Dump, error) {
 	if err != nil {
 		return d, err
 	}
+	d.Groups, err = s.ListGroups()
+	if err != nil {
+		return d, err
+	}
 	rows, err = s.query("SELECT id, login, password_hash, role FROM panel_user ORDER BY id")
 	if err != nil {
 		return d, err
@@ -228,9 +233,9 @@ func (s *sqlStore) ImportJSON(r io.Reader) error {
 	for _, dev := range d.Devices {
 		_, err := tx.Exec(rebind(s.dialect,
 			"INSERT INTO device (id, agent_uuid, source, state, code, hostname, block_reason, last_report_at, "+
-				"seen_public_ip, seen_geo, linked_device_id, created_at, approved_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"),
+				"seen_public_ip, seen_geo, linked_device_id, group_id, created_at, approved_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"),
 			dev.ID, dev.AgentUUID, dev.Source, dev.State, dev.Code, dev.Hostname, dev.BlockReason,
-			dev.LastReportAt, dev.PublicIP, dev.SeenGeo, dev.LinkedID, dev.CreatedAt, dev.ApprovedAt)
+			dev.LastReportAt, dev.PublicIP, dev.SeenGeo, dev.LinkedID, dev.GroupID, dev.CreatedAt, dev.ApprovedAt)
 		if err != nil {
 			return err
 		}
@@ -289,6 +294,14 @@ func (s *sqlStore) ImportJSON(r io.Reader) error {
 			return err
 		}
 	}
+	for _, g := range d.Groups {
+		_, err := tx.Exec(rebind(s.dialect,
+			"INSERT INTO device_group (id, name, description, position) VALUES (?,?,?,?)"),
+			g.ID, g.Name, g.Description, g.Position)
+		if err != nil {
+			return err
+		}
+	}
 	for _, u := range d.Users {
 		_, err := tx.Exec(rebind(s.dialect, "INSERT INTO panel_user (id, login, password_hash, role) VALUES (?,?,?,?)"),
 			u.ID, u.Login, u.PasswordHash, u.Role)
@@ -342,7 +355,7 @@ func (s *sqlStore) ImportJSON(r io.Reader) error {
 
 // idTables: таблицы с суррогатным ключом identity
 var idTables = []string{"device", "snapshot", "field_def", "person", "location",
-	"panel_user", "event", "config_state"}
+	"device_group", "panel_user", "event", "config_state"}
 
 // syncSequences: setval по каждой identity-таблице. Имена таблиц — константы
 // списка, значение параметра только в setval.

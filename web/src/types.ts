@@ -12,8 +12,17 @@ export type Device = {
   seen_public_ip: string;
   seen_geo: string;
   linked_device_id: number;
+  group_id: number;
   created_at: string;
   approved_at: string;
+};
+
+// DeviceGroup — ручная группа машин; позиция задаёт порядок секций в списке.
+export type DeviceGroup = {
+  id: number;
+  name: string;
+  description: string;
+  position: number;
 };
 
 export type Hint = {

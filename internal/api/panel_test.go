@@ -612,3 +612,101 @@ func TestSelectValueValidationCode(t *testing.T) {
 		t.Fatalf("значение из списка: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestGroupsAPI(t *testing.T) {
+	srv, st := newTestServer(t)
+	addUser(t, st, "boss", "secret-word-4", "operator")
+	addUser(t, st, "look", "secret-word-4", "viewer")
+	opSess, opCsrf := loginAs(t, srv, "boss", "secret-word-4")
+	viewSess, _ := loginAs(t, srv, "look", "secret-word-4")
+	_, err := st.NewDevice(store.Device{AgentUUID: "u1", Source: "agent", Code: "KR-GRPA"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// viewer читает список, но не создаёт
+	w := getAs(t, srv, "/api/v1/groups", viewSess)
+	if w.Code != 200 {
+		t.Fatalf("viewer GET groups: %d %s", w.Code, w.Body.String())
+	}
+	w = postAs(t, srv, "/api/v1/groups", `{"name":"нет"}`, viewSess, "")
+	if w.Code != 403 || !strings.Contains(w.Body.String(), `"code":"role_required"`) {
+		t.Fatalf("viewer POST groups: %d %s", w.Code, w.Body.String())
+	}
+
+	// оператор создаёт; позиция следующая
+	w = postAs(t, srv, "/api/v1/groups", `{"name":"Офис МСК","description":"столица"}`, opSess, opCsrf)
+	if w.Code != 200 {
+		t.Fatalf("create group: %d %s", w.Code, w.Body.String())
+	}
+	var g store.DeviceGroup
+	json.Unmarshal(w.Body.Bytes(), &g)
+	if g.ID == 0 || g.Position == 0 {
+		t.Fatalf("группа без id/позиции: %+v", g)
+	}
+	w = postAs(t, srv, "/api/v1/groups", `{"name":"Офис МСК"}`, opSess, opCsrf)
+	if w.Code != 422 || !strings.Contains(w.Body.String(), `"code":"field_validation"`) {
+		t.Fatalf("дубликат имени: %d %s", w.Code, w.Body.String())
+	}
+	w = postAs(t, srv, "/api/v1/groups", `{"name":"  "}`, opSess, opCsrf)
+	if w.Code != 400 { // пустое имя — как у людей: invalid_json с причиной
+		t.Fatalf("пустое имя: %d %s", w.Code, w.Body.String())
+	}
+
+	// PUT меняет имя и описание
+	w = doAs(t, srv, "PUT", "/api/v1/groups/"+strconv.FormatInt(g.ID, 10),
+		`{"name":"Офис Москва","description":"главный"}`, opSess, opCsrf)
+	if w.Code != 200 {
+		t.Fatalf("update group: %d %s", w.Code, w.Body.String())
+	}
+	w = getAs(t, srv, "/api/v1/groups", opSess)
+	if !strings.Contains(w.Body.String(), "Офис Москва") || !strings.Contains(w.Body.String(), "главный") {
+		t.Fatalf("обновление не видно: %s", w.Body.String())
+	}
+
+	// назначение машине; список отдаёт group_id
+	w = postAs(t, srv, "/api/v1/devices/KR-GRPA/group", `{"group_id":`+strconv.FormatInt(g.ID, 10)+`}`, opSess, opCsrf)
+	if w.Code != 200 {
+		t.Fatalf("assign group: %d %s", w.Code, w.Body.String())
+	}
+	w = getAs(t, srv, "/api/v1/devices", opSess)
+	if !strings.Contains(w.Body.String(), `"group_id":`+strconv.FormatInt(g.ID, 10)) {
+		t.Fatalf("в списке нет group_id: %s", w.Body.String())
+	}
+	w = postAs(t, srv, "/api/v1/devices/KR-NOSUCH/group", `{"group_id":1}`, opSess, opCsrf)
+	if w.Code != 404 {
+		t.Fatalf("чужой код: %d %s", w.Code, w.Body.String())
+	}
+	w = postAs(t, srv, "/api/v1/devices/KR-GRPA/group", `{"group_id":999}`, opSess, opCsrf)
+	if w.Code != 404 {
+		t.Fatalf("чужая группа: %d %s", w.Code, w.Body.String())
+	}
+
+	// снятие группы и удаление расцепляет машину
+	w = postAs(t, srv, "/api/v1/devices/KR-GRPA/group", `{"group_id":0}`, opSess, opCsrf)
+	if w.Code != 200 {
+		t.Fatalf("unassign: %d %s", w.Code, w.Body.String())
+	}
+	postAs(t, srv, "/api/v1/devices/KR-GRPA/group", `{"group_id":`+strconv.FormatInt(g.ID, 10)+`}`, opSess, opCsrf)
+	w = doAs(t, srv, "DELETE", "/api/v1/groups/"+strconv.FormatInt(g.ID, 10), "", opSess, opCsrf)
+	if w.Code != 200 {
+		t.Fatalf("delete group: %d %s", w.Code, w.Body.String())
+	}
+	d, err := st.DeviceByCode("KR-GRPA")
+	if err != nil || d.GroupID != 0 {
+		t.Fatalf("после удаления группы машина не расцеплена: %+v %v", d, err)
+	}
+}
+
+func TestLoginWrongPasswordCode(t *testing.T) {
+	srv, st := newTestServer(t)
+	addUser(t, st, "boss", "secret-word-5", "operator")
+	w := doAs(t, srv, "POST", "/api/v1/login", `{"login":"boss","password":"неверный"}`, "", "")
+	if w.Code != 401 || !strings.Contains(w.Body.String(), `"code":"invalid_credentials"`) {
+		t.Fatalf("неверный пароль: %d %s", w.Code, w.Body.String())
+	}
+	w = doAs(t, srv, "POST", "/api/v1/login", `{"login":"неттакого","password":"любой"}`, "", "")
+	if w.Code != 401 || !strings.Contains(w.Body.String(), `"code":"invalid_credentials"`) {
+		t.Fatalf("неизвестное имя: %d %s", w.Code, w.Body.String())
+	}
+}

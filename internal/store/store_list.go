@@ -101,7 +101,7 @@ func deviceColsWith(prefix string) string {
 // scanInto читает Device из строки; колонки в том же порядке, что deviceCols.
 func scanInto(sc interface{ Scan(...any) error }, d *Device) error {
 	return sc.Scan(&d.ID, &d.AgentUUID, &d.Source, &d.State, &d.Code, &d.Hostname, &d.BlockReason,
-		&d.LastReportAt, &d.PublicIP, &d.SeenGeo, &d.LinkedID, &d.CreatedAt, &d.ApprovedAt)
+		&d.LastReportAt, &d.PublicIP, &d.SeenGeo, &d.LinkedID, &d.GroupID, &d.CreatedAt, &d.ApprovedAt)
 }
 
 // Summary — сводка: машины по городам и помещениям, offline-лист, события
@@ -184,12 +184,20 @@ func (s *sqlStore) ExportCSV(w io.Writer) error {
 			visible = append(visible, d)
 		}
 	}
-	head := []string{"code", "hostname", "source", "state", "city", "room", "owner", "user", "rustdesk_id", "last_report_at"}
+	head := []string{"code", "hostname", "source", "state", "city", "room", "group", "owner", "user", "rustdesk_id", "last_report_at"}
 	for _, d := range visible {
 		head = append(head, d.Name)
 	}
 	if _, err := fmt.Fprintln(w, strings.Join(csvQuote(head), ",")); err != nil {
 		return err
+	}
+	groupNames := map[int64]string{}
+	groups, err := s.ListGroups()
+	if err != nil {
+		return err
+	}
+	for _, g := range groups {
+		groupNames[g.ID] = g.Name
 	}
 	rows, err := s.query("SELECT " + deviceCols + " FROM device ORDER BY code")
 	if err != nil {
@@ -208,6 +216,7 @@ func (s *sqlStore) ExportCSV(w io.Writer) error {
 		hw, _ := s.LatestHardware(d.ID)
 		cols := []string{d.Code, d.Hostname, d.Source, d.State}
 		cols = append(cols, csvLocation(s, d.ID)...)
+		cols = append(cols, groupNames[d.GroupID])
 		cols = append(cols, csvOwner(s, d.ID))
 		cols = append(cols, csvUser(hw))
 		cols = append(cols, csvRustDesk(hw))

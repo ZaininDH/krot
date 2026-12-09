@@ -32,12 +32,15 @@ var (
 	ErrReleaseUnavailable = APIError{"release_unavailable", 503, "канал не читается"}
 	// роль панели: агент code не разбирает, code добавлен для панели
 	ErrRoleRequired = APIError{"role_required", 403, "нужна роль operator"}
+	// неверный вход в панель: агент этот code не видит, для агента
+	// «остановись» по-прежнему credential_expired
+	ErrInvalidCredentials = APIError{"invalid_credentials", 401, "неизвестное имя или пароль"}
 )
 
-// Codes — все одиннадцать; тест сверяет, что список не растёт.
+// Codes — все двенадцать; тест сверяет, что список не растёт.
 var Codes = []APIError{ErrInvalidJSON, ErrUnknownDevice, ErrDevicePending, ErrDeviceBlocked,
 	ErrCredentialExpired, ErrCredentialMismatch, ErrFieldValidation, ErrRateLimited,
-	ErrBodyTooLarge, ErrReleaseUnavailable, ErrRoleRequired}
+	ErrBodyTooLarge, ErrReleaseUnavailable, ErrRoleRequired, ErrInvalidCredentials}
 
 // Error: APIError — это и код ответа, и error: обработчик返回 error,
 // запись ответа приводит к нему.

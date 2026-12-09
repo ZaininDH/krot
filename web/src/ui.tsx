@@ -126,7 +126,7 @@ export function Tile(props: { k: string; v: ReactNode; sub?: ReactNode; pct?: nu
   return (
     <div className="rounded-md border bg-card p-4">
       <div className="fs-xs text-muted-foreground">{props.k}</div>
-      <div className="fs-m font-semibold tabular-nums mt-1">{props.v}</div>
+      <div className="fs-m font-semibold tabular-nums mt-1 text-balance">{props.v}</div>
       {props.sub ? <div className="fs-xs text-muted-foreground mt-1 break-words">{props.sub}</div> : null}
       {props.pct !== undefined ? <div className="mt-2.5">{<Bar pct={props.pct} />}</div> : null}
     </div>

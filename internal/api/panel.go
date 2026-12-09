@@ -25,6 +25,7 @@ func (s *Server) registerPanel(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/fields", s.RequireSession(false, http.HandlerFunc(s.fieldDefs)))
 	mux.Handle("GET /api/v1/people", s.RequireSession(false, http.HandlerFunc(s.people)))
 	mux.Handle("GET /api/v1/locations", s.RequireSession(false, http.HandlerFunc(s.locations)))
+	mux.Handle("GET /api/v1/groups", s.RequireSession(false, http.HandlerFunc(s.groups)))
 	mux.Handle("GET /api/v1/users", s.RequireSession(false, http.HandlerFunc(s.users)))
 	mux.Handle("GET /api/v1/config", s.RequireSession(false, http.HandlerFunc(s.configState)))
 }
@@ -46,6 +47,10 @@ func (s *Server) registerAdmin(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/locations", s.RequireSession(true, http.HandlerFunc(s.addLocation)))
 	mux.Handle("PUT /api/v1/locations/{id}", s.RequireSession(true, http.HandlerFunc(s.updateLocation)))
 	mux.Handle("DELETE /api/v1/locations/{id}", s.RequireSession(true, http.HandlerFunc(s.deleteLocation)))
+	mux.Handle("POST /api/v1/groups", s.RequireSession(true, http.HandlerFunc(s.addGroup)))
+	mux.Handle("PUT /api/v1/groups/{id}", s.RequireSession(true, http.HandlerFunc(s.updateGroup)))
+	mux.Handle("DELETE /api/v1/groups/{id}", s.RequireSession(true, http.HandlerFunc(s.deleteGroup)))
+	mux.Handle("POST /api/v1/devices/{code}/group", s.RequireSession(true, http.HandlerFunc(s.setDeviceGroup)))
 	mux.Handle("POST /api/v1/users", s.RequireSession(true, http.HandlerFunc(s.addUser)))
 	mux.Handle("PUT /api/v1/users/{id}", s.RequireSession(true, http.HandlerFunc(s.updateUser)))
 	mux.Handle("DELETE /api/v1/users/{id}", s.RequireSession(true, http.HandlerFunc(s.deleteUser)))

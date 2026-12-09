@@ -148,7 +148,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if err == store.ErrNotFound {
 		// время не выдаёт информацию:bcrypt проверяется и для неизвестного имени
 		_ = bcrypt.CompareHashAndPassword([]byte(dummyHash), []byte(b.Password))
-		WriteError(w, r, ErrCredentialExpired.WithMessage("неизвестное имя или пароль"))
+		WriteError(w, r, ErrInvalidCredentials)
 		return
 	}
 	if err != nil {
@@ -156,7 +156,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(b.Password)); err != nil {
-		WriteError(w, r, ErrCredentialExpired.WithMessage("неизвестное имя или пароль"))
+		WriteError(w, r, ErrInvalidCredentials)
 		return
 	}
 	exp := time.Now().UTC().Add(SessionTTL)

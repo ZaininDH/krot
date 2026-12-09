@@ -69,12 +69,12 @@ func (s *sqlStore) query(q string, args ...any) (*sql.Rows, error) {
 }
 
 const deviceCols = "id, agent_uuid, source, state, code, hostname, block_reason, last_report_at, " +
-	"seen_public_ip, seen_geo, linked_device_id, created_at, approved_at"
+	"seen_public_ip, seen_geo, linked_device_id, group_id, created_at, approved_at"
 
 func scanDevice(sc interface{ Scan(...any) error }) (Device, error) {
 	var d Device
 	err := sc.Scan(&d.ID, &d.AgentUUID, &d.Source, &d.State, &d.Code, &d.Hostname, &d.BlockReason,
-		&d.LastReportAt, &d.PublicIP, &d.SeenGeo, &d.LinkedID, &d.CreatedAt, &d.ApprovedAt)
+		&d.LastReportAt, &d.PublicIP, &d.SeenGeo, &d.LinkedID, &d.GroupID, &d.CreatedAt, &d.ApprovedAt)
 	return d, err
 }
 

@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { Empty, EnumSelect, ErrNote, PanelCard, SkeletonRows } from "../ui";
 import { fieldWord, kindWord } from "../format";
-import { FIELD_TYPES, type FieldDef, type Location, type Person } from "../types";
+import { FIELD_TYPES, type DeviceGroup, type FieldDef, type Location, type Person } from "../types";
 import { Button } from "../components/ui/button";
 import { Checkbox } from "../components/ui/checkbox";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Textarea } from "../components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../components/ui/alert-dialog";
 
 type Session = { login: string; role: string };
 
@@ -19,6 +20,7 @@ export function Registry(props: { session: Session }) {
   const [defs, setDefs] = useState<FieldDef[] | null>(null);
   const [people, setPeople] = useState<Person[] | null>(null);
   const [locations, setLocations] = useState<Location[] | null>(null);
+  const [groups, setGroups] = useState<DeviceGroup[] | null>(null);
   const [state, setState] = useState<"loading" | "ok">("loading");
   const [err, setErr] = useState<ApiError | null>(null);
 
@@ -31,6 +33,12 @@ export function Registry(props: { session: Session }) {
   const [city, setCity] = useState("");
   const [room, setRoom] = useState("");
   const [kind, setKind] = useState("office");
+  const [gname, setGname] = useState("");
+  const [gdesc, setGdesc] = useState("");
+  const [editId, setEditId] = useState(0);
+  const [editName, setEditName] = useState("");
+  const [editDesc, setEditDesc] = useState("");
+  const [del, setDel] = useState<DeviceGroup | null>(null);
 
   const can = props.session.role === "operator";
 
@@ -40,11 +48,13 @@ export function Registry(props: { session: Session }) {
       api<{ fields: FieldDef[] | null }>("GET", "/fields"),
       api<{ people: Person[] | null }>("GET", "/people"),
       api<{ locations: Location[] | null }>("GET", "/locations"),
+      api<{ groups: DeviceGroup[] | null }>("GET", "/groups"),
     ])
-      .then(([f, p, l]) => {
+      .then(([f, p, l, g]) => {
         setDefs(f.fields);
         setPeople(p.people);
         setLocations(l.locations);
+        setGroups(g.groups);
         setErr(null);
       })
       .catch((e) => setErr(e as ApiError))
@@ -52,6 +62,18 @@ export function Registry(props: { session: Session }) {
   };
 
   useEffect(load, []);
+
+  // перестановка: два PUT с обменом позиций (отдельного endpoint-а «move» нет)
+  async function moveGroup(a: DeviceGroup, b: DeviceGroup) {
+    try {
+      await api("PUT", "/groups/" + a.id, { name: a.name, description: a.description, position: b.position });
+      await api("PUT", "/groups/" + b.id, { name: b.name, description: b.description, position: a.position });
+      setErr(null);
+      load();
+    } catch (e) {
+      setErr(e as ApiError);
+    }
+  }
 
   async function run(method: string, path: string, body: Record<string, unknown>) {
     try {
@@ -298,8 +320,159 @@ export function Registry(props: { session: Session }) {
               </form>
             ) : null}
           </PanelCard>
+
+          <PanelCard title="Группы" hint="ручные группы машин: секции в списке, порядок задаётся стрелками">
+            {!groups || groups.length === 0 ? (
+              <Empty text="групп нет" hint="например: «Офис МСК», «удалёнка», «Дом». Без групп все машины лежат в секции «Без группы»" />
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow className="border-b border-border">
+                    <TableHead className="h-10 fs-xs">Имя</TableHead>
+                    <TableHead className="h-10 fs-xs">Описание</TableHead>
+                    <TableHead className="h-10 fs-xs"></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {groups.map((g, i) =>
+                    editId === g.id ? (
+                      <TableRow key={g.id}>
+                        <TableCell>
+                          <Input
+                            value={editName}
+                            onChange={(e) => setEditName(e.target.value)}
+                            aria-label="имя группы"
+                            className="fs-s"
+                            autoFocus
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Input
+                            value={editDesc}
+                            onChange={(e) => setEditDesc(e.target.value)}
+                            aria-label="описание группы"
+                            className="fs-s"
+                          />
+                        </TableCell>
+                        <TableCell className="fs-s">
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              size="sm"
+                              onClick={() => {
+                                run("PUT", "/groups/" + g.id, {
+                                  name: editName,
+                                  description: editDesc,
+                                  position: g.position,
+                                });
+                                setEditId(0);
+                              }}
+                            >
+                              сохранить
+                            </Button>
+                            <Button size="sm" variant="ghost" onClick={() => setEditId(0)}>
+                              отмена
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      <TableRow key={g.id}>
+                        <TableCell className="fs-s font-medium">{g.name}</TableCell>
+                        <TableCell className={"fs-s " + (g.description ? "text-muted-foreground" : "text-muted-foreground/60")}>
+                          {g.description || "—"}
+                        </TableCell>
+                        <TableCell className="fs-s">
+                          {can ? (
+                            <div className="flex justify-end gap-2">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={i === 0}
+                                aria-label={"поднять: " + g.name}
+                                onClick={() => moveGroup(g, groups[i - 1])}
+                              >
+                                ↑
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={i === groups.length - 1}
+                                aria-label={"опустить: " + g.name}
+                                onClick={() => moveGroup(g, groups[i + 1])}
+                              >
+                                ↓
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => {
+                                  setEditId(g.id);
+                                  setEditName(g.name);
+                                  setEditDesc(g.description);
+                                }}
+                              >
+                                изменить
+                              </Button>
+                              <Button size="sm" variant="destructive" onClick={() => setDel(g)}>
+                                удалить
+                              </Button>
+                            </div>
+                          ) : null}
+                        </TableCell>
+                      </TableRow>
+                    )
+                  )}
+                </TableBody>
+              </Table>
+            )}
+            {can ? (
+              <form
+                className={FORM}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  run("POST", "/groups", { name: gname, description: gdesc });
+                  setGname("");
+                  setGdesc("");
+                }}
+              >
+                <Label htmlFor="gname" className="fs-xs">
+                  имя группы
+                </Label>
+                <Input id="gname" value={gname} onChange={(e) => setGname(e.target.value)} required />
+                <Label htmlFor="gdesc" className="fs-xs">
+                  описание
+                </Label>
+                <Input id="gdesc" value={gdesc} onChange={(e) => setGdesc(e.target.value)} placeholder="показывается под заголовком секции" />
+                <div className="col-span-2 flex gap-2 pt-1">
+                  <Button type="submit">добавить группу</Button>
+                </div>
+              </form>
+            ) : null}
+          </PanelCard>
         </>
       ) : null}
+
+      {/* удаление группы: машины не удаляются, остаются без группы */}
+      <AlertDialog open={del !== null} onOpenChange={(open) => !open && setDel(null)}>
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="fs-m">Удалить группу «{del?.name}»?</AlertDialogTitle>
+            <AlertDialogDescription className="fs-xs">
+              Машины группы останутся без группы и переедут в секцию «Без группы». Сами машины не удаляются.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>отмена</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (del) run("DELETE", "/groups/" + del.id, {});
+              }}
+            >
+              удалить
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

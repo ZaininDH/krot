@@ -123,6 +123,24 @@ curl -fsS -X POST "$BASE/api/v1/locations" -b "$DATA/cookies" -H "X-CSRF-Token: 
 curl -fsS -X POST "$BASE/api/v1/devices/$CODE/fields" -b "$DATA/cookies" -H "X-CSRF-Token: $CSRF" \
   -H 'Content-Type: application/json' -d '{"field_id":1,"value":"1"}' | grep -q '"value":"1"'
 
+step "группы: создание, назначение, удаление расцепляет"
+GID=$(curl -fsS -X POST "$BASE/api/v1/groups" -b "$DATA/cookies" -H "X-CSRF-Token: $CSRF" \
+  -H 'Content-Type: application/json' -d '{"name":"Офис МСК","description":"столица"}' \
+  | py "import sys,json;print(json.load(sys.stdin)['id'])")
+curl -fsS -X POST "$BASE/api/v1/devices/$CODE/group" -b "$DATA/cookies" -H "X-CSRF-Token: $CSRF" \
+  -H 'Content-Type: application/json' -d "{\"group_id\":$GID}" >/dev/null
+curl -fsS -b "$DATA/cookies" "$BASE/api/v1/devices" | grep -q "\"group_id\":$GID"
+curl -fsS -X DELETE "$BASE/api/v1/groups/$GID" -b "$DATA/cookies" -H "X-CSRF-Token: $CSRF" -d '{}' >/dev/null
+curl -fsS -b "$DATA/cookies" "$BASE/api/v1/devices" | grep -q '"group_id":0'
+
+step "неверный пароль: invalid_credentials"
+set +e
+LCODE=$(curl -s -o "$DATA/badlogin.json" -w '%{http_code}' -X POST "$BASE/api/v1/login" \
+  -H 'Content-Type: application/json' -d '{"login":"boss","password":"неверный"}')
+set -e
+[[ $LCODE == 401 ]]
+grep -q invalid_credentials "$DATA/badlogin.json"
+
 step "карточка: железо, пользователь, последний репорт"
 DETAIL=$(curl -fsS -b "$DATA/cookies" "$BASE/api/v1/devices/$CODE")
 echo "$DETAIL" | grep -q 'Xeon'

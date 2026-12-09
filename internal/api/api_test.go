@@ -33,8 +33,8 @@ func TestErrorShapeAndRequestID(t *testing.T) {
 	}
 }
 
-func TestTenCodes(t *testing.T) {
-	if len(Codes) != 11 {
+func TestCodesListStable(t *testing.T) {
+	if len(Codes) != 12 {
 		t.Fatalf("codes: %d", len(Codes))
 	}
 	seen := map[string]bool{}

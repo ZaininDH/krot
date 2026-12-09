@@ -111,6 +111,9 @@ export const EVENT_WORDS: Record<string, string> = {
   user_added: "аккаунт создан",
   user_deleted: "аккаунт удалён",
   config_published: "конфигурация опубликована",
+  group_added: "группа создана",
+  group_removed: "группа удалена",
+  device_group_set: "группа машины изменена",
 };
 
 export function eventWord(t: string): string {
@@ -149,7 +152,20 @@ const PAYLOAD_LABELS: Record<string, string> = {
   reason: "причина",
   code: "код",
   changes: "изменения",
+  group: "группа",
 };
+
+// changeText: одно изменение между снимками (model.Change: module/path/from/to).
+// join() по массиву объектов давал «[object Object]» — изменения подписываются.
+export function changeText(c: Record<string, unknown>): string {
+  const mod = moduleWord(String(c.module ?? ""));
+  const path = String(c.path ?? "");
+  const from = String(c.from ?? "");
+  const to = String(c.to ?? "");
+  if (from === "" && to !== "") return mod + ": добавлен " + path + " «" + to + "»";
+  if (to === "" && from !== "") return mod + ": удалён " + path + " «" + from + "»";
+  return mod + ": " + path + " «" + from + "» → «" + to + "»";
+}
 
 export function payloadText(payload: string): string {
   if (!payload) return "—";
@@ -163,7 +179,11 @@ export function payloadText(payload: string): string {
   const parts: string[] = [];
   for (const [k, v] of Object.entries(obj)) {
     const l = PAYLOAD_LABELS[k] ?? k;
-    if (Array.isArray(v)) parts.push(l + ": " + v.join(", "));
+    if (k === "changes" && Array.isArray(v)) {
+      const shown = v.slice(0, 3).map((c) => changeText(c as Record<string, unknown>));
+      if (v.length > 3) shown.push("ещё " + (v.length - 3));
+      parts.push(l + ": " + shown.join(" · "));
+    } else if (Array.isArray(v)) parts.push(l + ": " + v.join(", "));
     else if (v === "" || v === null) parts.push(l + ": —");
     else parts.push(l + " «" + String(v) + "»");
   }

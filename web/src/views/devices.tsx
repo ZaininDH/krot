@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ago, fmtStamp, ApiError } from "../api";
-import { Badge, Bar, Empty, EnumSelect, ErrNote, PanelCard, SkeletonRows, Tile } from "../ui";
+import { Badge, Bar, Chip, Empty, EnumSelect, ErrNote, PanelCard, Section, SkeletonRows, Tile } from "../ui";
 import { kindWord, pct, size } from "../format";
-import type { DevicesResp, Hint, Summary } from "../types";
+import type { DevicesResp, DeviceGroup, Hint, Summary } from "../types";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
@@ -16,12 +16,25 @@ function isOnline(dev: { last_report_at: string }): boolean {
   return !isNaN(t) && Date.now() - t <= ONLINE_AFTER_SEC * 1000;
 }
 
+// сворачивание секций групп запоминается между визитами (образцом krot.sections)
+const GROUPS_KEY = "krot.groups";
+
+function loadGroupSections(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(GROUPS_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
 // второстепенные колонки прячутся на узком экране: таблица не растёт в ширину
 const SEC = "hidden md:table-cell";
 
 // DeviceTable: одна таблица для группы машин. Колонки подписаны по-человечески,
 // память — «занято из всего» с полосой, значение пустое читается как «—».
-function DeviceTable(props: { devices: any[]; hints: Record<string, Hint> }) {
+// showStatus: чип онлайн/офлайн в строке — секциям групп статусных заголовков нет.
+function DeviceTable(props: { devices: any[]; hints: Record<string, Hint>; showStatus?: boolean }) {
   const { devices, hints } = props;
   return (
     <Table>
@@ -29,6 +42,7 @@ function DeviceTable(props: { devices: any[]; hints: Record<string, Hint> }) {
         <TableRow className="border-b border-border">
           <TableHead className="h-10 fs-xs">Код</TableHead>
           <TableHead className="h-10 fs-xs">Имя машины</TableHead>
+          {props.showStatus ? <TableHead className="h-10 fs-xs">Статус</TableHead> : null}
           <TableHead className="h-10 fs-xs">За компьютером</TableHead>
           <TableHead className={"h-10 fs-xs " + SEC}>Процессор</TableHead>
           <TableHead className="h-10 fs-xs">Память</TableHead>
@@ -55,6 +69,11 @@ function DeviceTable(props: { devices: any[]; hints: Record<string, Hint> }) {
               <TableCell className={"fs-s whitespace-nowrap " + (d.hostname ? "" : "text-muted-foreground/60")}>
                 {d.hostname || "—"}
               </TableCell>
+              {props.showStatus ? (
+                <TableCell className="whitespace-nowrap">
+                  <Chip state={isOnline(d) ? "online" : "offline"} title={d.last_report_at ? fmtStamp(d.last_report_at) : "репортов не было"} />
+                </TableCell>
+              ) : null}
               <TableCell className={"fs-s " + (h?.user ? "" : "text-muted-foreground/60")}>{h?.user ?? "—"}</TableCell>
               <TableCell className={"fs-s " + SEC + " " + (h?.cpu ? "" : "text-muted-foreground/60")} title={h?.cpu}>
                 {h?.cpu ?? "—"}
@@ -98,11 +117,13 @@ function DeviceTable(props: { devices: any[]; hints: Record<string, Hint> }) {
 export function Devices() {
   const [data, setData] = useState<DevicesResp | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [groups, setGroups] = useState<DeviceGroup[] | null>(null);
   const [state, setState] = useState<"loading" | "ok">("loading");
   const [err, setErr] = useState<ApiError | null>(null);
   const [q, setQ] = useState("");
   const [fState, setFState] = useState("");
   const [fCity, setFCity] = useState("");
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(loadGroupSections);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams();
@@ -124,6 +145,13 @@ export function Devices() {
     } catch {
       /* сводка не срывает список: она своя секция */
     }
+    try {
+      // группы не срывают список: при ошибке он остаётся плоским
+      const g = await api<{ groups: DeviceGroup[] | null }>("GET", "/groups");
+      setGroups(g.groups ?? []);
+    } catch {
+      setGroups(null);
+    }
   }, [q, fState, fCity]);
 
   useEffect(() => {
@@ -132,17 +160,30 @@ export function Devices() {
     return () => clearInterval(t);
   }, [load]);
 
+  function toggleGroup(id: string, v: boolean) {
+    setOpenGroups((prev) => {
+      const next = { ...prev, [id]: v };
+      try {
+        localStorage.setItem(GROUPS_KEY, JSON.stringify(next));
+      } catch {
+        /* приватный режим: состояние не запомнится */
+      }
+      return next;
+    });
+  }
+
   const devices = data?.devices ?? [];
   const hints = data?.hints ?? {};
 
-  // Группировка: сначала те, по кому нужно действие, потом живые, потом молчащие.
   const pending = devices.filter((d) => d.state === "pending");
   const blocked = devices.filter((d) => d.state === "blocked");
-  const online = devices.filter((d) => d.state !== "pending" && d.state !== "blocked" && isOnline(d));
-  const offline = devices.filter((d) => d.state !== "pending" && d.state !== "blocked" && !isOnline(d));
+  const approved = devices.filter((d) => d.state !== "pending" && d.state !== "blocked");
+  const online = approved.filter(isOnline);
+  const offline = approved.filter((d) => !isOnline(d));
   const byTime = (a: any, b: any) => (a.last_report_at < b.last_report_at ? 1 : -1);
   online.sort(byTime);
   offline.sort(byTime);
+  const filterActive = q !== "" || fState !== "" || fCity !== "";
 
   return (
     <>
@@ -170,7 +211,7 @@ export function Devices() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="код, hostname, пользователь, MAC, серийник"
-          className="w-[320px] fs-s"
+          className="w-[420px] max-w-full fs-s"
         />
         <Label htmlFor="fs" className="fs-xs">
           состояние
@@ -218,15 +259,55 @@ export function Devices() {
         </PanelCard>
       ) : null}
 
-      {state === "ok" && online.length > 0 ? (
-        <PanelCard title="Онлайн">
-          <DeviceTable devices={online} hints={hints} />
-        </PanelCard>
+      {state === "ok" && groups !== null && !filterActive && approved.length > 0 ? (
+        <>
+          {groups.map((g) => {
+            const list = approved.filter((d) => d.group_id === g.id).sort(byTime);
+            const sid = "group-" + g.id;
+            return (
+              <Section
+                key={g.id}
+                id={sid}
+                title={g.name + " · " + list.length}
+                hint={g.description || undefined}
+                open={openGroups[sid] !== false}
+                onOpenChange={(v) => toggleGroup(sid, v)}
+              >
+                {list.length === 0 ? (
+                  <Empty text="в группе нет машин" hint="группу можно назначить в карточке машины, секция «Учёт»" />
+                ) : (
+                  <DeviceTable devices={list} hints={hints} showStatus />
+                )}
+              </Section>
+            );
+          })}
+          {(() => {
+            const list = approved.filter((d) => d.group_id === 0).sort(byTime);
+            if (list.length === 0 && groups.length > 0) return null;
+            const sid = "group-0";
+            return (
+              <Section
+                id={sid}
+                title={"Без группы · " + list.length}
+                hint={groups.length === 0 ? "группы не заданы: создайте их в справочниках" : undefined}
+                open={openGroups[sid] !== false}
+                onOpenChange={(v) => toggleGroup(sid, v)}
+              >
+                <DeviceTable devices={list} hints={hints} showStatus />
+              </Section>
+            );
+          })()}
+        </>
       ) : null}
 
-      {state === "ok" && offline.length > 0 ? (
-        <PanelCard title="Офлайн" hint="репорт не приходил больше 3 часов: машина выключена, сеть недоступна, агент остановлен">
-          <DeviceTable devices={offline} hints={hints} />
+      {/* группы не загрузились или активен фильтр: одобренные плоским списком,
+          данные важнее разметки */}
+      {state === "ok" && (groups === null || filterActive) && approved.length > 0 ? (
+        <PanelCard
+          title={groups === null ? "Одобренные машины" : fState === "active" ? "Одобренные машины" : "Найденные машины"}
+          hint={groups === null ? "список групп не загрузился, секции отключены" : undefined}
+        >
+          <DeviceTable devices={[...approved].sort(byTime)} hints={hints} showStatus />
         </PanelCard>
       ) : null}
 

@@ -25,6 +25,7 @@ type Device struct {
 	PublicIP     string `json:"seen_public_ip"`
 	SeenGeo      string `json:"seen_geo"`
 	LinkedID     int64  `json:"linked_device_id"`
+	GroupID      int64  `json:"group_id"`
 	CreatedAt    string `json:"created_at"`
 	ApprovedAt   string `json:"approved_at"`
 }
@@ -82,6 +83,15 @@ type Location struct {
 	Room  string `json:"room"`
 	Kind  string `json:"kind"`
 	Usage int    `json:"devices"`
+}
+
+// DeviceGroup — ручная группа машин («Офис МСК», «удалёнка»). Позиция задаёт
+// порядок секций в списке; описание показывается под заголовком секции.
+type DeviceGroup struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Position    int64  `json:"position"`
 }
 
 // PanelUser — аккаунт панели. PasswordHash не выходит из базы (export его
@@ -154,6 +164,12 @@ type Store interface {
 	LocationByID(id int64) (Location, error)
 	UpdateLocation(Location) error
 	DeleteLocation(id int64) error
+
+	ListGroups() ([]DeviceGroup, error)
+	AddGroup(DeviceGroup) (DeviceGroup, error)
+	UpdateGroup(DeviceGroup) error
+	DeleteGroup(id int64) error
+	SetDeviceGroup(deviceID, groupID int64) error
 
 	NewUser(login, hash, role string) (PanelUser, error)
 	ListUsers() ([]PanelUser, error)
