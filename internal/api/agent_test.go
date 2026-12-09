@@ -279,3 +279,38 @@ func httptestHealthz(t *testing.T, srv *Server) *httptest.ResponseRecorder {
 	srv.Routes().ServeHTTP(w, r)
 	return w
 }
+
+// TestReportUpdatesHostname: имя машины на сайте live-свойство репорта —
+// переименовали хост, следующий репорт обновляет hostname в строке устройства.
+func TestReportUpdatesHostname(t *testing.T) {
+	srv, st := newAgentServer(t, nil)
+
+	w := postAgent(t, srv, "/api/v1/enroll", sampleEnroll, "", "203.0.113.9")
+	if w.Code != 200 {
+		t.Fatalf("enroll: %d %s", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	cred := strings.Trim(strings.Split(strings.Split(body, `"credential":"`)[1], `"`)[0], `"`)
+	code := strings.Split(strings.Split(body, `"device_code":"`)[1], `"`)[0]
+	dev, err := st.DeviceByCode(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Approve(dev.ID, "2026-12-02T10:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+
+	renamed := strings.Replace(reportBody, `"hostname":"MEOW-PC"`, `"hostname":"RENAMED-PC"`, 1)
+	w = postAgent(t, srv, "/api/v1/report", wrap(renamed), cred, "203.0.113.9")
+	if w.Code != 200 {
+		t.Fatalf("report: %d %s", w.Code, w.Body.String())
+	}
+
+	dev, err = st.DeviceByCode(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dev.Hostname != "RENAMED-PC" {
+		t.Fatalf("hostname не обновился: %q", dev.Hostname)
+	}
+}

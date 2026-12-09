@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, ago, fmtStamp, ApiError } from "../api";
-import { Badge, Chip, Empty, EnumSelect, ErrNote, GroupTitle, Row, SkeletonRows, Tile, Usage } from "../ui";
+import { Badge, Chip, Empty, EnumSelect, ErrNote, Row, SkeletonRows, Tile } from "../ui";
 import { eventWord, moduleWord, pct, payloadText, size, uptime } from "../format";
 import {
   type DetailResp,
   type DeviceGroup,
   type FieldDef,
   type Hardware,
-  type HwDisk,
   type HwIface,
   type HwMonitor,
   type HwUser,
@@ -62,6 +61,7 @@ function loadTab(): string {
 }
 
 // Значение поля пишет только оператор; агентные поля сюда не попадают (spec §18).
+// Ячейка сетки «Учёта»: подпись сверху, контрол во всю ширину ячейки.
 function FieldControl(props: {
   def: FieldDef;
   value: string;
@@ -98,7 +98,7 @@ function FieldControl(props: {
         onBlur={() => commit(value)}
         disabled={!props.canWrite}
         aria-label={def.name}
-        className="w-[240px] fs-s"
+        className="w-full fs-s"
       />
     );
   } else if (def.type === "number") {
@@ -110,12 +110,12 @@ function FieldControl(props: {
         onBlur={() => commit(value)}
         disabled={!props.canWrite}
         aria-label={def.name}
-        className="w-[140px] fs-s"
+        className="w-full fs-s"
       />
     );
   } else if (def.type === "date") {
     control = (
-      <Input type="date" value={value} onChange={(e) => commit(e.target.value)} disabled={!props.canWrite} aria-label={def.name} className="w-[180px] fs-s" />
+      <Input type="date" value={value} onChange={(e) => commit(e.target.value)} disabled={!props.canWrite} aria-label={def.name} className="w-full fs-s" />
     );
   } else if (def.type === "bool") {
     control = (
@@ -124,7 +124,7 @@ function FieldControl(props: {
         onChange={commit}
         disabled={!props.canWrite}
         ariaLabel={def.name}
-        className="w-[140px]"
+        className="w-full"
         options={[
           { value: "", label: "—" },
           { value: "true", label: "да" },
@@ -139,7 +139,7 @@ function FieldControl(props: {
         onChange={commit}
         disabled={!props.canWrite}
         ariaLabel={def.name}
-        className="w-[240px]"
+        className="w-full"
         options={[{ value: "", label: "—" }, ...opts.map((o) => ({ value: o, label: o }))]}
       />
     );
@@ -150,7 +150,7 @@ function FieldControl(props: {
         onChange={commit}
         disabled={!props.canWrite}
         ariaLabel={def.name}
-        className="w-[240px]"
+        className="w-full"
         options={[{ value: "", label: "—" }, ...props.people.map((p) => ({ value: String(p.id), label: p.name }))]}
       />
     );
@@ -161,7 +161,7 @@ function FieldControl(props: {
         onChange={commit}
         disabled={!props.canWrite}
         ariaLabel={def.name}
-        className="w-[240px]"
+        className="w-full"
         options={[
           { value: "", label: "—" },
           ...props.locations.map((l) => ({ value: String(l.id), label: l.city + (l.room ? " / " + l.room : "") })),
@@ -171,33 +171,19 @@ function FieldControl(props: {
   }
 
   return (
-    <Row name={def.name + (def.required ? " *" : "")} desc={!props.canWrite ? "только чтение" : undefined}>
+    <div className="min-w-0">
+      <div className="fs-xs text-muted-foreground mb-1">
+        {def.name}
+        {def.required ? " *" : ""}
+        {!props.canWrite ? " · только чтение" : ""}
+      </div>
       {control}
       {note ? (
-        <span className={note === "сохраняем…" ? "fs-xs text-muted-foreground" : "fs-xs text-online"} aria-live="polite">
+        <div className={note === "сохраняем…" ? "fs-xs text-muted-foreground mt-1" : "fs-xs text-online mt-1"} aria-live="polite">
           {note}
-        </span>
+        </div>
       ) : null}
-    </Row>
-  );
-}
-
-// Диск рядом: название и характеристики слева, занятое место полосой справа.
-function DiskRow(props: { d: HwDisk }) {
-  const d = props.d;
-  const used = d.size_mb - d.free_mb;
-  return (
-    <Row
-      name={d.name || "накопитель"}
-      desc={[d.type, "объём " + size(d.size_mb), "свободно " + size(d.free_mb), d.serial ? "серийник " + d.serial : ""]
-        .filter((x) => x)
-        .join(" · ")}
-    >
-      {d.system ? <Badge accent>системный</Badge> : null}
-      <div className="w-[210px]">
-        <Usage used={size(used)} total={size(d.size_mb)} pct={pct(used, d.size_mb)} />
-      </div>
-    </Row>
+    </div>
   );
 }
 
@@ -350,7 +336,6 @@ export function DeviceDetail(props: { code: string; session: Session }) {
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
-  const [linkCode, setLinkCode] = useState("");
   const [revoke, setRevoke] = useState(false);
   const [tab, setTab] = useState<string>(loadTab);
 
@@ -481,138 +466,69 @@ export function DeviceDetail(props: { code: string; session: Session }) {
         <div className="min-w-0 flex-1">
           {tab === "main" ? (
             <>
-              <div className="grid gap-3 mb-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid gap-3 mb-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
                 <Tile k="За компьютером" v={hw.base?.logged_user || "—"} sub={hw.base ? "консоль: " + (hw.base.console_user || "—") : ""} />
                 <Tile k="RustDesk" v={hw.rustdesk?.id || "—"} sub={hw.rustdesk ? "версия " + (hw.rustdesk.version || "—") : ""} />
                 <Tile k="Последний репорт" v={ago(dev.last_report_at)} sub={dev.last_report_at ? fmtStamp(dev.last_report_at) : "репортов не было"} />
+                <Tile k="Версия агента" v={data.snapshots?.[0]?.agent_version || "—"} sub="из последнего принятого репорта" />
               </div>
 
               <div className="rounded-lg border bg-card mb-6">
                 <div className="px-6 pt-5 pb-1">
                   <div className="fs-m font-semibold">Машина</div>
                 </div>
-                  <div className="px-6 pb-5">
-                    <Row name="Состояние">
-                      <div className="flex flex-wrap items-center gap-4">
-                        {dev.state === "blocked" && dev.block_reason ? (
-                          <Chip state="blocked" text={"заблокировано: " + dev.block_reason} />
-                        ) : (
-                          <Chip state={dev.state} />
-                        )}
-                        <Chip state={data.online ? "online" : "offline"} />
-                        <Chip state="linked" text={"источник: " + (dev.source === "agent" ? "агент" : "ручная запись")} />
-                      </div>
-                    </Row>
-                    <Row name="Процессор">
-                      {cpu ? (
-                        <span className="fs-s text-right">
-                          {cpu.name}
-                          <span className="fs-xs text-muted-foreground block">
-                            {cpu.cores} ядер · {cpu.logical} потоков · {cpu.speed_mhz} МГц
-                          </span>
-                        </span>
-                      ) : (
-                        <span className="fs-xs text-muted-foreground/60">модуль не прислан</span>
-                      )}
-                    </Row>
-                    <Row name="Память" desc="занятое место в оперативной памяти">
-                      {mem ? (
-                        <div className="w-[240px]">
-                          <Usage used={size(mem.used_mb)} total={size(mem.total_mb)} pct={pct(mem.used_mb, mem.total_mb)} />
-                        </div>
-                      ) : (
-                        <span className="fs-xs text-muted-foreground/60">модуль не прислан</span>
-                      )}
-                    </Row>
-                    <GroupTitle text="Накопители" />
-                    {disks.length > 0 ? (
-                      disks.map((d, i) => <DiskRow key={d.serial + i} d={d} />)
-                    ) : (
-                      <Row name="Накопители">
-                        <span className="fs-xs text-muted-foreground/60">модуль не прислан</span>
-                      </Row>
-                    )}
-                    <Row name="Без перезагрузки" desc="uptime из последнего репорта">
-                      <span className="fs-s font-mono whitespace-nowrap">{hw.base ? uptime(hw.base.uptime_sec) : "—"}</span>
-                    </Row>
-                    <Row name="Версия агента" desc="версия из последнего принятого репорта">
-                      <span className="fs-s font-mono whitespace-nowrap">{data.snapshots?.[0]?.agent_version || "—"}</span>
-                    </Row>
-                    {can ? (
-                      <Row name="Действия" stack>
-                        <div className="flex flex-wrap items-center justify-end gap-2">
-                          {dev.state === "pending" ? (
-                            <Button size="sm" onClick={() => act("/approve")} disabled={busy}>
-                              одобрить
-                            </Button>
-                          ) : null}
-                          {dev.state === "blocked" ? (
-                            <Button size="sm" variant="outline" onClick={() => act("/unblock")} disabled={busy}>
-                              разблокировать
-                            </Button>
-                          ) : null}
-                          {dev.state !== "blocked" ? (
-                            <form
-                              onSubmit={(e) => {
-                                e.preventDefault();
-                                act("/block", { reason });
-                              }}
-                              className="flex items-center gap-2"
-                            >
-                              <Label htmlFor="reason" className="fs-xs">
-                                причина блокировки
-                              </Label>
-                              <Input id="reason" value={reason} onChange={(e) => setReason(e.target.value)} className="w-[220px] fs-s" />
-                              <Button size="sm" variant="outline" type="submit" disabled={busy || reason === ""}>
-                                заблокировать
-                              </Button>
-                            </form>
-                          ) : null}
-                          <Button size="sm" variant="destructive" onClick={() => setRevoke(true)} disabled={busy}>
-                            отозвать credential
-                          </Button>
-                        </div>
-                      </Row>
-                    ) : null}
-                  </div>
-                </div>
-
-              <div className="rounded-lg border bg-card mb-6">
-                <div className="px-6 pt-5 pb-1">
-                  <div className="fs-m font-semibold">Местоположение и связь</div>
-                </div>
                 <div className="px-6 pb-5">
-                  <Row name="Наблюдаемый ip" desc="агент прислает ip, с которого шёл репорт">
+                  <Row name="Состояние">
+                    <div className="flex flex-wrap items-center gap-4">
+                      {dev.state === "blocked" && dev.block_reason ? (
+                        <Chip state="blocked" text={"заблокировано: " + dev.block_reason} />
+                      ) : (
+                        <Chip state={dev.state} />
+                      )}
+                      <Chip state={data.online ? "online" : "offline"} />
+                      <Chip state="linked" text={"источник: " + (dev.source === "agent" ? "агент" : "ручная запись")} />
+                    </div>
+                  </Row>
+                  <Row name="Публичный адрес" desc="ip, с которого пришёл последний репорт агента">
                     <span className="fs-s font-mono">{dev.seen_public_ip || "—"}</span>
                   </Row>
-                  <Row name="Наблюдаемый город">
-                    <span className="fs-s">{dev.seen_geo || "—"}</span>
-                  </Row>
-                  <Row name="Связь с ручной записью" desc="машина, заведенная руками, привязывается по коду">
-                    {dev.linked_device_id ? <Chip state="linked" text={"связано с записью id " + dev.linked_device_id} /> : <span className="fs-xs text-muted-foreground">связи нет</span>}
+                  <Row name="Без перезагрузки" desc="uptime из последнего репорта">
+                    <span className="fs-s font-mono whitespace-nowrap">{hw.base ? uptime(hw.base.uptime_sec) : "—"}</span>
                   </Row>
                   {can ? (
-                    <Row name="Привязать запись" stack>
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          act("/link", { target_code: linkCode });
-                        }}
-                        className="flex flex-wrap items-center gap-2"
-                      >
-                        <Label htmlFor="link" className="fs-xs">
-                          код машины
-                        </Label>
-                        <Input id="link" value={linkCode} onChange={(e) => setLinkCode(e.target.value)} placeholder="KR-XXXX" className="w-[150px] fs-s" />
-                        <Button size="sm" type="submit" disabled={busy || linkCode === ""}>
-                          связать
-                        </Button>
-                        {dev.linked_device_id ? (
-                          <Button size="sm" variant="outline" type="button" onClick={() => act("/unlink")} disabled={busy}>
-                            развязать
+                    <Row name="Действия" stack>
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {dev.state === "pending" ? (
+                          <Button size="sm" onClick={() => act("/approve")} disabled={busy}>
+                            одобрить
                           </Button>
                         ) : null}
-                      </form>
+                        {dev.state === "blocked" ? (
+                          <Button size="sm" variant="outline" onClick={() => act("/unblock")} disabled={busy}>
+                            разблокировать
+                          </Button>
+                        ) : null}
+                        {dev.state !== "blocked" ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              act("/block", { reason });
+                            }}
+                            className="flex items-center gap-2"
+                          >
+                            <Label htmlFor="reason" className="fs-xs">
+                              причина блокировки
+                            </Label>
+                            <Input id="reason" value={reason} onChange={(e) => setReason(e.target.value)} className="w-[220px] fs-s" />
+                            <Button size="sm" variant="outline" type="submit" disabled={busy || reason === ""}>
+                              заблокировать
+                            </Button>
+                          </form>
+                        ) : null}
+                        <Button size="sm" variant="destructive" onClick={() => setRevoke(true)} disabled={busy}>
+                          отозвать credential
+                        </Button>
+                      </div>
                     </Row>
                   ) : null}
                 </div>
@@ -621,36 +537,40 @@ export function DeviceDetail(props: { code: string; session: Session }) {
               <div className="rounded-lg border bg-card mb-6">
                 <div className="px-6 pt-5 pb-1">
                   <div className="fs-m font-semibold">Учёт</div>
-                  <div className="fs-xs text-muted-foreground mt-1">поля заполняет оператор; агент их не трогает</div>
+                  <div className="fs-xs text-muted-foreground mt-1">поля заполняет оператор, агент их не трогает; группы создаются в справочниках</div>
                 </div>
-                <div className="px-6 pb-5">
-                  <Row name="Группа" desc="секция машины в списке; группы создаются в справочниках">
-                    {can ? (
-                      <EnumSelect
-                        value={String(dev.group_id ?? 0)}
-                        onChange={(v) => saveGroup(Number(v))}
-                        ariaLabel="группа машины"
-                        options={[{ value: "0", label: "без группы" }, ...(groups ?? []).map((g) => ({ value: String(g.id), label: g.name }))]}
-                      />
+                <div className="px-6 pb-5 pt-3">
+                  <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+                    <div className="min-w-0">
+                      <div className="fs-xs text-muted-foreground mb-1">Группа</div>
+                      {can ? (
+                        <EnumSelect
+                          value={String(dev.group_id ?? 0)}
+                          onChange={(v) => saveGroup(Number(v))}
+                          ariaLabel="группа машины"
+                          className="w-full"
+                          options={[{ value: "0", label: "без группы" }, ...(groups ?? []).map((g) => ({ value: String(g.id), label: g.name }))]}
+                        />
+                      ) : (
+                        <div className="fs-s">{(groups ?? []).find((g) => g.id === dev.group_id)?.name ?? "без группы"}</div>
+                      )}
+                    </div>
+                    {!defs || defs.length === 0 ? (
+                      <Empty text="полей нет" hint="определения создаются в справочниках" />
                     ) : (
-                      <span className="fs-s">{(groups ?? []).find((g) => g.id === dev.group_id)?.name ?? "без группы"}</span>
+                      defs.map((d) => (
+                        <FieldControl
+                          key={d.id}
+                          def={d}
+                          value={data.fields?.find((v) => v.field_def_id === d.id)?.value ?? ""}
+                          people={people ?? []}
+                          locations={locations ?? []}
+                          canWrite={can}
+                          onSave={saveField}
+                        />
+                      ))
                     )}
-                  </Row>
-                  {!defs || defs.length === 0 ? (
-                    <Empty text="полей нет" hint="определения создаются в справочниках" />
-                  ) : (
-                    defs.map((d) => (
-                      <FieldControl
-                        key={d.id}
-                        def={d}
-                        value={data.fields?.find((v) => v.field_def_id === d.id)?.value ?? ""}
-                        people={people ?? []}
-                        locations={locations ?? []}
-                        canWrite={can}
-                        onSave={saveField}
-                      />
-                    ))
-                  )}
+                  </div>
                 </div>
               </div>
             </>

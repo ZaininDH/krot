@@ -109,7 +109,7 @@ func (s *Server) accept(dev store.Device, sp *model.Snapshot, ip string) (map[st
 			}
 		}
 	}
-	if err := s.st.UpdateReport(dev.ID, sp.CollectedAt, ip); err != nil {
+	if err := s.st.UpdateReport(dev.ID, sp.CollectedAt, ip, sp.Base.Hostname); err != nil {
 		return nil, toAPI(err)
 	}
 	// гео: город наблюдения; событие о выходе за базовую линию

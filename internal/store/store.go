@@ -144,7 +144,7 @@ type Store interface {
 	ListSnapshots(deviceID int64, limit int) ([]Snapshot, error)
 	SetHardwareModule(deviceID int64, module string, body []byte) error
 	LatestHardware(deviceID int64) (map[string]json.RawMessage, error)
-	UpdateReport(deviceID int64, at, publicIP string) error
+	UpdateReport(deviceID int64, at, publicIP, hostname string) error
 	FirstSnapshotAt(deviceID int64) (string, error)
 
 	AddFieldDef(FieldDef) (FieldDef, error)

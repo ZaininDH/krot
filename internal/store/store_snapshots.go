@@ -131,11 +131,14 @@ func (s *sqlStore) LatestHardware(deviceID int64) (map[string]json.RawMessage, e
 }
 
 // UpdateReport отмечает доставку: last_report_at берётся максимумом
-// ( queued-события старше нового репорта).
-func (s *sqlStore) UpdateReport(deviceID int64, at, publicIP string) error {
+// (queued-события старше нового репорта). hostname и publicIP обновляются,
+// если присланы непустыми: переименование машины видно на панели со следующего
+// репорта.
+func (s *sqlStore) UpdateReport(deviceID int64, at, publicIP, hostname string) error {
 	_, err := s.exec("UPDATE device SET last_report_at = CASE WHEN last_report_at < ? THEN ? ELSE last_report_at END, "+
-		"seen_public_ip = CASE WHEN ? <> '' THEN ? ELSE seen_public_ip END WHERE id = ?",
-		at, at, publicIP, publicIP, deviceID)
+		"seen_public_ip = CASE WHEN ? <> '' THEN ? ELSE seen_public_ip END, "+
+		"hostname = CASE WHEN ? <> '' THEN ? ELSE hostname END WHERE id = ?",
+		at, at, publicIP, publicIP, hostname, hostname, deviceID)
 	return err
 }
 
