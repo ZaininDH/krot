@@ -12,13 +12,19 @@ import { Badge, SkeletonRows } from "./ui";
 import { Button } from "./components/ui/button";
 import { cn } from "./lib/utils";
 
-const NAV = [
-  ["devices", "Машины"],
-  ["events", "Журнал"],
-  ["registry", "Справочники"],
-  ["users", "Доступ"],
-  ["config", "Конфигурация"],
-  ["export", "Выгрузка"],
+// NAV — разделы панели, сгруппированные с разделителями: machines отдельно,
+// справочные разделы вместе, админ-разделы (доступ, конфиг, выгрузка) вместе.
+const NAV: [string, string][][] = [
+  [["devices", "Машины"]],
+  [
+    ["registry", "Справочники"],
+    ["events", "Журнал"],
+  ],
+  [
+    ["users", "Доступ"],
+    ["config", "Конфигурация"],
+    ["export", "Выгрузка"],
+  ],
 ];
 
 function parseHash(): [string, string] {
@@ -74,18 +80,23 @@ export function App() {
           kr<span className="text-primary">ot</span>
         </div>
         <div className="flex flex-wrap gap-1 px-2 md:flex-col">
-          {NAV.map(([v, label]) => (
-            <a
-              key={v}
-              href={"#/" + v}
-              aria-current={view === v ? "page" : undefined}
-              className={cn(
-                "fs-s rounded-md px-3 py-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
-                view === v && "bg-secondary font-medium text-foreground"
-              )}
-            >
-              {label}
-            </a>
+          {NAV.map((group, gi) => (
+            <div key={gi} className="contents">
+              {gi > 0 ? <div className="my-2 hidden h-px w-full bg-border md:block" aria-hidden="true" /> : null}
+              {group.map(([v, label]) => (
+                <a
+                  key={v}
+                  href={"#/" + v}
+                  aria-current={view === v ? "page" : undefined}
+                  className={cn(
+                    "fs-s rounded-md px-3 py-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+                    view === v && "bg-secondary font-medium text-foreground"
+                  )}
+                >
+                  {label}
+                </a>
+              ))}
+            </div>
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2 px-5 py-4 fs-xs text-muted-foreground md:mt-auto">

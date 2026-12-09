@@ -10,8 +10,28 @@ import { Label } from "../components/ui/label";
 import { Textarea } from "../components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../components/ui/alert-dialog";
+import { cn } from "../lib/utils";
 
 type Session = { login: string; role: string };
+
+// Вкладки справочников: своё подменю слева, как в карточке машины;
+// активная вкладка запоминается (krot.registrytab).
+const TABS: [string, string][] = [
+  ["fields", "Поля машины"],
+  ["people", "Люди"],
+  ["locations", "Помещения"],
+  ["groups", "Группы"],
+];
+const TAB_KEY = "krot.registrytab";
+
+function loadTab(): string {
+  try {
+    const t = localStorage.getItem(TAB_KEY);
+    return TABS.some(([id]) => id === t) ? (t as string) : "fields";
+  } catch {
+    return "fields";
+  }
+}
 
 // форма в карточке: подпись и поле в две колонки, отступ от краев карточки
 const FORM = "grid max-w-[620px] grid-cols-[minmax(150px,max-content)_1fr] items-center gap-x-4 gap-y-3 pt-6";
@@ -39,6 +59,16 @@ export function Registry(props: { session: Session }) {
   const [editName, setEditName] = useState("");
   const [editDesc, setEditDesc] = useState("");
   const [del, setDel] = useState<DeviceGroup | null>(null);
+  const [tab, setTab] = useState<string>(loadTab);
+
+  function pickTab(t: string) {
+    setTab(t);
+    try {
+      localStorage.setItem(TAB_KEY, t);
+    } catch {
+      /* приватный режим: вкладка не запомнится */
+    }
+  }
 
   const can = props.session.role === "operator";
 
@@ -91,7 +121,25 @@ export function Registry(props: { session: Session }) {
       <ErrNote err={err} />
 
       {state === "ok" ? (
-        <>
+        <div className="flex flex-col gap-6 md:flex-row">
+          <nav aria-label="разделы справочников" className="flex shrink-0 flex-row flex-wrap gap-1 md:w-56 md:flex-col">
+            {TABS.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-current={tab === id ? "page" : undefined}
+                onClick={() => pickTab(id)}
+                className={cn(
+                  "fs-s rounded-md px-3 py-2 text-left text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+                  tab === id && "bg-secondary font-medium text-foreground"
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+          <div className="min-w-0 flex-1">
+          {tab === "fields" ? (
           <PanelCard title="Поля машины" hint="набор полей не зашит: панель работает с тем, что создаёт оператор">
             {!defs || defs.length === 0 ? (
               <Empty text="полей нет" hint="поле создаётся здесь и сразу появляется в карточке машины" />
@@ -190,7 +238,9 @@ export function Registry(props: { session: Session }) {
               </form>
             ) : null}
           </PanelCard>
+          ) : null}
 
+          {tab === "people" ? (
           <PanelCard title="Люди" hint="справочник для поля «владелец»">
             {!people || people.length === 0 ? (
               <Empty text="людей нет" hint="добавьте человека и выберите его в поле «владелец» карточки машины" />
@@ -250,7 +300,9 @@ export function Registry(props: { session: Session }) {
               </form>
             ) : null}
           </PanelCard>
+          ) : null}
 
+          {tab === "locations" ? (
           <PanelCard title="Помещения" hint="город → помещение; машины привязываются через поле «местоположение»">
             {!locations || locations.length === 0 ? (
               <Empty text="помещений нет" hint="город, помещение и тип: офис, удалённо, склад, другое" />
@@ -320,7 +372,9 @@ export function Registry(props: { session: Session }) {
               </form>
             ) : null}
           </PanelCard>
+          ) : null}
 
+          {tab === "groups" ? (
           <PanelCard title="Группы" hint="ручные группы машин: секции в списке, порядок задаётся стрелками">
             {!groups || groups.length === 0 ? (
               <Empty text="групп нет" hint="например: «Офис МСК», «удалёнка», «Дом». Без групп все машины лежат в секции «Без группы»" />
@@ -449,7 +503,9 @@ export function Registry(props: { session: Session }) {
               </form>
             ) : null}
           </PanelCard>
-        </>
+          ) : null}
+          </div>
+        </div>
       ) : null}
 
       {/* удаление группы: машины не удаляются, остаются без группы */}
