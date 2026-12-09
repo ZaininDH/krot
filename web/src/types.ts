@@ -159,6 +159,23 @@ export type HwRustDesk = { id: string; version: string; config_path: string };
 
 export type HwUser = { name: string; last_logon: string; is_admin: boolean };
 
+export type HwDiskHealth = {
+  name: string;
+  serial: string;
+  health: string;
+  temperature_c: number;
+  wear_percent: number;
+  power_on_hours: number;
+  media_errors: number;
+  available_spare: number;
+};
+
+export type HwBitLocker = { name: string; protection: string; encryption_percent: number; os_drive: boolean };
+
+export type HwDefender = { realtime: boolean; signature_age_days: number };
+
+export type HwSecurity = { bitlocker: HwBitLocker[]; defender: HwDefender };
+
 export type Hardware = {
   base?: HwBase;
   cpu?: HwCpu;
@@ -171,6 +188,8 @@ export type Hardware = {
   network?: HwIface[];
   rustdesk?: HwRustDesk;
   users?: HwUser[];
+  disk_health?: HwDiskHealth[];
+  security?: HwSecurity;
 };
 
 export const MODULES = [
@@ -185,6 +204,8 @@ export const MODULES = [
   "network",
   "rustdesk",
   "users",
+  "disk_health",
+  "security",
 ];
 
 export const FIELD_TYPES = ["text", "number", "select", "bool", "date", "person", "location"];

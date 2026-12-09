@@ -16,10 +16,10 @@ import (
 // MaxBody — предел тела репорта и конфигурации (spec §9: >1 MiB = 413).
 const MaxBody = 1 << 20
 
-// Modules — одиннадцать модулей сбора. Список зашит: агент и сервер
+// Modules — тринадцать модулей сбора. Список зашит: агент и сервер
 // говорят на одном наборе имён.
 var Modules = []string{"base", "cpu", "memory", "board", "bios", "gpu", "disks", "monitors",
-	"network", "rustdesk", "users"}
+	"network", "rustdesk", "users", "disk_health", "security"}
 
 // ModuleError — модуль, который не собрался. «Пустой снимок» и «не собралось»
 // — разные случаи (spec §18), панель показывает их по-разному.
@@ -87,6 +87,39 @@ type Disk struct {
 	System bool   `json:"system"`
 }
 
+// DiskHealth — здоровье накопителя: SMART-счётчики, которые Windows отдаёт
+// через Get-StorageReliabilityCounter. TemperatureC == 0 — датчик не отдал.
+type DiskHealth struct {
+	Name           string `json:"name"`
+	Serial         string `json:"serial"`
+	Health         string `json:"health"`
+	TemperatureC   int    `json:"temperature_c"`
+	WearPercent    int    `json:"wear_percent"`
+	PowerOnHours   int64  `json:"power_on_hours"`
+	MediaErrors    int64  `json:"media_errors"`
+	AvailableSpare int    `json:"available_spare"`
+}
+
+// BitLockerVolume — том с BitLocker: защита включена и насколько зашифрован.
+type BitLockerVolume struct {
+	Name              string `json:"name"`
+	Protection        string `json:"protection"`
+	EncryptionPercent int    `json:"encryption_percent"`
+	OSDrive           bool   `json:"os_drive"`
+}
+
+// DefenderStatus — состояние защитника Windows.
+type DefenderStatus struct {
+	Realtime         bool `json:"realtime"`
+	SignatureAgeDays int  `json:"signature_age_days"`
+}
+
+// Security — защита машины: шифрование томов и антивирус.
+type Security struct {
+	BitLocker []BitLockerVolume `json:"bitlocker"`
+	Defender  DefenderStatus    `json:"defender"`
+}
+
 type Monitor struct {
 	Manufacturer string `json:"manufacturer"`
 	Model        string `json:"model"`
@@ -136,6 +169,8 @@ type Snapshot struct {
 	Network      []Iface       `json:"network"`
 	RustDesk     RustDesk      `json:"rustdesk"`
 	Users        []User        `json:"users"`
+	DiskHealth   []DiskHealth  `json:"disk_health"`
+	Security     Security      `json:"security"`
 
 	Body    []byte `json:"-"` // канонические байты тела
 	Payload []byte `json:"-"` // gzip тела

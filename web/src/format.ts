@@ -134,6 +134,8 @@ export const MODULE_WORDS: Record<string, string> = {
   network: "Сеть",
   rustdesk: "Удалённый доступ",
   users: "Пользователи Windows",
+  disk_health: "Здоровье дисков",
+  security: "Защита",
 };
 
 export function moduleWord(m: string): string {
@@ -215,4 +217,14 @@ export const FIELD_WORDS: Record<string, string> = {
 
 export function fieldWord(t: string): string {
   return FIELD_WORDS[t] ?? t;
+}
+
+// pluralDays: «день / дня / дней» — для возраста сигнатур и наработки.
+export function pluralDays(n: number): string {
+  const a = Math.abs(n) % 100;
+  const b = a % 10;
+  if (a > 10 && a < 20) return "дней";
+  if (b > 1 && b < 5) return "дня";
+  if (b === 1) return "день";
+  return "дней";
 }

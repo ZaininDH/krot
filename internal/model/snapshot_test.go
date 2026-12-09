@@ -115,3 +115,32 @@ func TestCanonicalJSONIsStable(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Модули здоровья и защиты: тело с disk_health и security принимается и
+// разбирается в типы модели (панель показывает их во вкладке «Диски» и блоке
+// «Защита»).
+const healthBody = `{"agent_version":"1.0.0","collected_at":"2026-12-02T10:03:11Z",` +
+	`"modules":["base","disk_health","security"],"errors":[],` +
+	`"base":{"hostname":"MEOW-PC","os_name":"Windows 11 Pro","os_build":"10.0.22631","arch":"amd64",` +
+	`"uptime_sec":4122,"logged_user":"Meow","console_user":"Meow"},` +
+	`"disk_health":[{"name":"Samsung SSD 970","serial":"WXD8","health":"Healthy","temperature_c":38,` +
+	`"wear_percent":4,"power_on_hours":12345,"media_errors":0}],` +
+	`"security":{"bitlocker":[{"name":"C:","protection":"On","encryption_percent":100,"os_drive":true}],` +
+	`"defender":{"realtime":true,"signature_age_days":2}}}`
+
+func TestDecodeDiskHealthAndSecurity(t *testing.T) {
+	s, err := DecodeSnapshot([]byte(healthBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.DiskHealth) != 1 || s.DiskHealth[0].Serial != "WXD8" || s.DiskHealth[0].TemperatureC != 38 ||
+		s.DiskHealth[0].WearPercent != 4 || s.DiskHealth[0].PowerOnHours != 12345 || s.DiskHealth[0].Health != "Healthy" {
+		t.Fatalf("disk_health: %+v", s.DiskHealth)
+	}
+	if len(s.Security.BitLocker) != 1 || !s.Security.BitLocker[0].OSDrive || s.Security.BitLocker[0].Protection != "On" {
+		t.Fatalf("bitlocker: %+v", s.Security.BitLocker)
+	}
+	if !s.Security.Defender.Realtime || s.Security.Defender.SignatureAgeDays != 2 {
+		t.Fatalf("defender: %+v", s.Security.Defender)
+	}
+}

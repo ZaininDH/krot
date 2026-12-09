@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, ago, fmtStamp, ApiError } from "../api";
 import { Badge, Chip, Empty, EnumSelect, ErrNote, Row, SkeletonRows, Tile, Usage } from "../ui";
-import { eventWord, moduleWord, pct, payloadText, size, uptime } from "../format";
+import { eventWord, moduleWord, pct, payloadText, pluralDays, size, uptime } from "../format";
 import {
   type DetailResp,
   type DeviceGroup,
@@ -704,6 +704,7 @@ export function DeviceDetail(props: { code: string; session: Session }) {
                   </SpecBlock>
                   {disks.map((d, i) => {
                     const used = d.size_mb - d.free_mb;
+                    const h = (hw.disk_health ?? []).find((x) => x.serial && x.serial === d.serial);
                     return (
                       <SpecBlock key={d.serial + i} title={d.name || "Накопитель " + (i + 1)}>
                         <div className="py-1.5">
@@ -714,9 +715,64 @@ export function DeviceDetail(props: { code: string; session: Session }) {
                         <Spec k="Свободно" v={size(d.free_mb)} />
                         <Spec k="Роль" v={d.system ? "системный" : "данные"} />
                         <Spec k="Серийный номер" v={<span className="font-mono break-all">{d.serial || "—"}</span>} />
+                        {h ? (
+                          <>
+                            <Spec
+                              k="Здоровье"
+                              v={
+                                <span className={h.health && h.health !== "Healthy" ? "text-amber-400" : ""}>
+                                  {h.health || "—"}
+                                </span>
+                              }
+                            />
+                            <Spec k="Температура" v={h.temperature_c ? h.temperature_c + " °C" : "—"} />
+                            <Spec k="Износ" v={h.wear_percent ? h.wear_percent + "%" : "—"} />
+                            <Spec k="Резерв" v={h.available_spare ? h.available_spare + "%" : "—"} />
+                            <Spec k="Наработка" v={h.power_on_hours ? h.power_on_hours.toLocaleString("ru-RU") + " ч" : "—"} />
+                            <Spec k="Ошибки чтения/записи" v={h.media_errors ? String(h.media_errors) : "нет"} />
+                          </>
+                        ) : (
+                          <Spec k="Здоровье" v={<span className="fs-xs text-muted-foreground/60">SMART не прислан (нужен новый агент)</span>} />
+                        )}
                       </SpecBlock>
                     );
                   })}
+
+                  {hw.security ? (
+                    <>
+                      <SpecBlock title="Шифрование BitLocker">
+                        {(hw.security.bitlocker ?? []).length > 0 ? (
+                          hw.security.bitlocker.map((b) => (
+                            <Spec
+                              key={b.name}
+                              k={b.name + (b.os_drive ? " · системный" : "")}
+                              v={
+                                b.protection === "On"
+                                  ? "включено · зашифровано " + b.encryption_percent + "%"
+                                  : "выключено" + (b.encryption_percent ? " · зашифровано " + b.encryption_percent + "%" : "")
+                              }
+                            />
+                          ))
+                        ) : (
+                          <div className="fs-xs text-muted-foreground">томов с BitLocker не найдено</div>
+                        )}
+                      </SpecBlock>
+                      <SpecBlock title="Защитник Windows">
+                        <Spec
+                          k="Защита в реальном времени"
+                          v={<span className={hw.security.defender?.realtime ? "" : "text-amber-400"}>{hw.security.defender?.realtime ? "включена" : "выключена"}</span>}
+                        />
+                        <Spec
+                          k="Возраст сигнатур"
+                          v={
+                            hw.security.defender?.signature_age_days != null
+                              ? hw.security.defender.signature_age_days + " " + pluralDays(hw.security.defender.signature_age_days)
+                              : "—"
+                          }
+                        />
+                      </SpecBlock>
+                    </>
+                  ) : null}
                 </>
               )}
             </>

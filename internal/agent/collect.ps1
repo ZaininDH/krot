@@ -210,5 +210,62 @@ try {
   add 'users' $rows
 } catch { $errs += [pscustomobject]@{ module = 'users'; code = 'wmi_failed'; message = $_.Exception.Message } }
 
+# disk_health: SMART-счётчики через Get-StorageReliabilityCounter. Temperature
+# приходит в кельвинах или нулём (датчика нет) — нуль оставляем нулём; Wear и
+# AvailableSpare есть не у всех контроллеров, отсутствие = 0.
+try {
+  $rows = @()
+  foreach ($d in @(Get-PhysicalDisk -EA SilentlyContinue)) {
+    $t = 0; $wear = 0; $hrs = 0; $merr = 0; $spare = 0
+    try {
+      $rc = $d | Get-StorageReliabilityCounter -EA Stop
+      if ($rc) {
+        # Temperature в некоторых прошивках в кельвинах: >200 — переводим
+        if ($rc.Temperature -gt 200) { $t = [int]($rc.Temperature - 273) } else { $t = [int]$rc.Temperature }
+        $wear = [int]$rc.Wear
+        $hrs = [int64]$rc.PowerOnHours
+        $merr = [int64]$rc.ReadErrorsTotal + [int64]$rc.WriteErrorsTotal
+        $spare = [int]$rc.AvailableSpare
+      }
+    } catch { }
+    $rows += [pscustomobject]@{
+      name = [string]$d.FriendlyName
+      serial = [string]$d.SerialNumber
+      health = [string]$d.HealthStatus
+      temperature_c = $t
+      wear_percent = $wear
+      power_on_hours = $hrs
+      media_errors = $merr
+      available_spare = $spare
+    }
+  }
+  add 'disk_health' $rows
+} catch { $errs += [pscustomobject]@{ module = 'disk_health'; code = 'wmi_failed'; message = $_.Exception.Message } }
+
+# security: BitLocker (нужен модуль Windows; на Home его нет — тогда пустой
+# список) и Defender. Get-MpComputerStatus недоступен без Defender — ошибка
+# модуля не пишется: пустые значения показывают «выключено», это правда.
+try {
+  $bl = @()
+  $sysDrive = $env:SystemDrive
+  foreach ($v in @(Get-BitLockerVolume -EA SilentlyContinue)) {
+    $bl += [pscustomobject]@{
+      name = [string]$v.MountPoint
+      protection = [string]$v.ProtectionStatus
+      encryption_percent = [int]$v.EncryptionPercentage
+      os_drive = ([string]$v.MountPoint -eq $sysDrive)
+    }
+  }
+  $rt = $false; $sigAge = 0
+  try {
+    $mp = Get-MpComputerStatus -EA Stop
+    $rt = [bool]$mp.RealTimeProtectionEnabled
+    if ($mp.AntivirusSignatureLastUpdated) {
+      $sigAge = [int]((New-TimeSpan -Start ([DateTime]$mp.AntivirusSignatureLastUpdated) -End (Get-Date)).TotalDays)
+    }
+  } catch { }
+  add 'security' ([pscustomobject]@{ bitlocker = $bl; defender = ([pscustomobject]@{ realtime = $rt; signature_age_days = $sigAge }) })
+} catch { $errs += [pscustomobject]@{ module = 'security'; code = 'collect_failed'; message = $_.Exception.Message } }
+
 $out['errors'] = $errs
 ($out | ConvertTo-Json -Depth 6 -Compress)

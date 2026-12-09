@@ -240,6 +240,18 @@ func canonicalModule(m string, raw json.RawMessage, nameCount map[string]int) (j
 			out = append(out, model.User{Name: u.Name, LastLogon: u.LastLogon, IsAdmin: u.Admin})
 		}
 		return json.Marshal(out)
+	case "disk_health":
+		var v []model.DiskHealth
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return nil, err
+		}
+		return json.Marshal(v)
+	case "security":
+		var v model.Security
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return nil, err
+		}
+		return json.Marshal(v)
 	}
 	return nil, fmt.Errorf("модуль %s неизвестен", m)
 }
