@@ -34,7 +34,7 @@ function loadTab(): string {
 }
 
 // форма в карточке: подпись и поле в две колонки, отступ от краев карточки
-const FORM = "grid max-w-[620px] grid-cols-[minmax(150px,max-content)_1fr] items-center gap-x-4 gap-y-3 pt-6";
+const FORM = "grid max-w-[620px] grid-cols-[minmax(150px,max-content)_1fr] items-center gap-x-4 gap-y-3 pb-5";
 
 export function Registry(props: { session: Session }) {
   const [defs, setDefs] = useState<FieldDef[] | null>(null);
@@ -141,44 +141,7 @@ export function Registry(props: { session: Session }) {
           <div className="min-w-0 flex-1">
           {tab === "fields" ? (
           <PanelCard title="Поля машины" hint="набор полей не зашит: панель работает с тем, что создаёт оператор">
-            {!defs || defs.length === 0 ? (
-              <Empty text="полей нет" hint="поле создаётся здесь и сразу появляется в карточке машины" />
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow className="border-b border-border">
-                    <TableHead className="h-10 fs-xs">Поле</TableHead>
-                    <TableHead className="h-10 fs-xs">Тип</TableHead>
-                    <TableHead className="h-10 fs-xs">Значения</TableHead>
-                    <TableHead className="h-10 fs-xs">Обязательное</TableHead>
-                    <TableHead className="h-10 fs-xs">Видимое</TableHead>
-                    <TableHead className="h-10 fs-xs"></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {defs.map((d) => (
-                    <TableRow key={d.id}>
-                      <TableCell className="fs-s font-medium">{d.name}</TableCell>
-                      <TableCell className="fs-s text-muted-foreground">{fieldWord(d.type)}</TableCell>
-                      <TableCell className="fs-s font-mono text-muted-foreground">
-                        {d.options.split("\n").filter((x) => x).join(" · ") || "—"}
-                      </TableCell>
-                      <TableCell className="fs-s">{d.required ? "да" : "нет"}</TableCell>
-                      <TableCell className="fs-s">{d.visible ? "да" : "нет"}</TableCell>
-                      <TableCell className="fs-s">
-                        {can ? (
-                          <div className="flex justify-end">
-                            <Button size="sm" variant="destructive" onClick={() => run("DELETE", "/fields/" + d.id, {})}>
-                              удалить
-                            </Button>
-                          </div>
-                        ) : null}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
+
             {can ? (
               <form
                 className={FORM}
@@ -236,13 +199,73 @@ export function Registry(props: { session: Session }) {
                   <Button type="submit">добавить поле</Button>
                 </div>
               </form>
-            ) : null}
+            ) : null}            {!defs || defs.length === 0 ? (
+              <Empty text="полей нет" hint="поле создаётся здесь и сразу появляется в карточке машины" />
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow className="border-b border-border">
+                    <TableHead className="h-10 fs-xs">Поле</TableHead>
+                    <TableHead className="h-10 fs-xs">Тип</TableHead>
+                    <TableHead className="h-10 fs-xs">Значения</TableHead>
+                    <TableHead className="h-10 fs-xs">Обязательное</TableHead>
+                    <TableHead className="h-10 fs-xs">Видимое</TableHead>
+                    <TableHead className="h-10 fs-xs"></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {defs.map((d) => (
+                    <TableRow key={d.id}>
+                      <TableCell className="fs-s font-medium">{d.name}</TableCell>
+                      <TableCell className="fs-s text-muted-foreground">{fieldWord(d.type)}</TableCell>
+                      <TableCell className="fs-s font-mono text-muted-foreground">
+                        {d.options.split("\n").filter((x) => x).join(" · ") || "—"}
+                      </TableCell>
+                      <TableCell className="fs-s">{d.required ? "да" : "нет"}</TableCell>
+                      <TableCell className="fs-s">{d.visible ? "да" : "нет"}</TableCell>
+                      <TableCell className="fs-s">
+                        {can ? (
+                          <div className="flex justify-end">
+                            <Button size="sm" variant="destructive" onClick={() => run("DELETE", "/fields/" + d.id, {})}>
+                              удалить
+                            </Button>
+                          </div>
+                        ) : null}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
           </PanelCard>
           ) : null}
 
           {tab === "people" ? (
           <PanelCard title="Люди" hint="справочник для поля «владелец»">
-            {!people || people.length === 0 ? (
+
+            {can ? (
+              <form
+                className={FORM}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  run("POST", "/people", { name: personName, note: personNote, remote: false });
+                  setPersonName("");
+                  setPersonNote("");
+                }}
+              >
+                <Label htmlFor="pname" className="fs-xs">
+                  имя
+                </Label>
+                <Input id="pname" value={personName} onChange={(e) => setPersonName(e.target.value)} required />
+                <Label htmlFor="pnote" className="fs-xs">
+                  заметка
+                </Label>
+                <Input id="pnote" value={personNote} onChange={(e) => setPersonNote(e.target.value)} />
+                <div className="col-span-2 flex gap-2 pt-1">
+                  <Button type="submit">добавить человека</Button>
+                </div>
+              </form>
+            ) : null}            {!people || people.length === 0 ? (
               <Empty text="людей нет" hint="добавьте человека и выберите его в поле «владелец» карточки машины" />
             ) : (
               <Table>
@@ -276,35 +299,45 @@ export function Registry(props: { session: Session }) {
                 </TableBody>
               </Table>
             )}
-            {can ? (
-              <form
-                className={FORM}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  run("POST", "/people", { name: personName, note: personNote, remote: false });
-                  setPersonName("");
-                  setPersonNote("");
-                }}
-              >
-                <Label htmlFor="pname" className="fs-xs">
-                  имя
-                </Label>
-                <Input id="pname" value={personName} onChange={(e) => setPersonName(e.target.value)} required />
-                <Label htmlFor="pnote" className="fs-xs">
-                  заметка
-                </Label>
-                <Input id="pnote" value={personNote} onChange={(e) => setPersonNote(e.target.value)} />
-                <div className="col-span-2 flex gap-2 pt-1">
-                  <Button type="submit">добавить человека</Button>
-                </div>
-              </form>
-            ) : null}
           </PanelCard>
           ) : null}
 
           {tab === "locations" ? (
           <PanelCard title="Помещения" hint="город → помещение; машины привязываются через поле «местоположение»">
-            {!locations || locations.length === 0 ? (
+
+            {can ? (
+              <form
+                className={FORM}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  run("POST", "/locations", { city, room, kind });
+                  setCity("");
+                  setRoom("");
+                }}
+              >
+                <Label htmlFor="lcity" className="fs-xs">
+                  город
+                </Label>
+                <Input id="lcity" value={city} onChange={(e) => setCity(e.target.value)} required />
+                <Label htmlFor="lroom" className="fs-xs">
+                  помещение
+                </Label>
+                <Input id="lroom" value={room} onChange={(e) => setRoom(e.target.value)} />
+                <Label htmlFor="lkind" className="fs-xs">
+                  тип
+                </Label>
+                <EnumSelect
+                  value={kind}
+                  onChange={setKind}
+                  ariaLabel="тип помещения"
+                  className="w-[220px]"
+                  options={["office", "remote", "storage", "other"].map((k) => ({ value: k, label: kindWord(k) }))}
+                />
+                <div className="col-span-2 flex gap-2 pt-1">
+                  <Button type="submit">добавить помещение</Button>
+                </div>
+              </form>
+            ) : null}            {!locations || locations.length === 0 ? (
               <Empty text="помещений нет" hint="город, помещение и тип: офис, удалённо, склад, другое" />
             ) : (
               <Table>
@@ -338,45 +371,35 @@ export function Registry(props: { session: Session }) {
                 </TableBody>
               </Table>
             )}
-            {can ? (
-              <form
-                className={FORM}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  run("POST", "/locations", { city, room, kind });
-                  setCity("");
-                  setRoom("");
-                }}
-              >
-                <Label htmlFor="lcity" className="fs-xs">
-                  город
-                </Label>
-                <Input id="lcity" value={city} onChange={(e) => setCity(e.target.value)} required />
-                <Label htmlFor="lroom" className="fs-xs">
-                  помещение
-                </Label>
-                <Input id="lroom" value={room} onChange={(e) => setRoom(e.target.value)} />
-                <Label htmlFor="lkind" className="fs-xs">
-                  тип
-                </Label>
-                <EnumSelect
-                  value={kind}
-                  onChange={setKind}
-                  ariaLabel="тип помещения"
-                  className="w-[220px]"
-                  options={["office", "remote", "storage", "other"].map((k) => ({ value: k, label: kindWord(k) }))}
-                />
-                <div className="col-span-2 flex gap-2 pt-1">
-                  <Button type="submit">добавить помещение</Button>
-                </div>
-              </form>
-            ) : null}
           </PanelCard>
           ) : null}
 
           {tab === "groups" ? (
           <PanelCard title="Группы" hint="ручные группы машин: секции в списке, порядок задаётся стрелками">
-            {!groups || groups.length === 0 ? (
+
+            {can ? (
+              <form
+                className={FORM}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  run("POST", "/groups", { name: gname, description: gdesc });
+                  setGname("");
+                  setGdesc("");
+                }}
+              >
+                <Label htmlFor="gname" className="fs-xs">
+                  имя группы
+                </Label>
+                <Input id="gname" value={gname} onChange={(e) => setGname(e.target.value)} required />
+                <Label htmlFor="gdesc" className="fs-xs">
+                  описание
+                </Label>
+                <Input id="gdesc" value={gdesc} onChange={(e) => setGdesc(e.target.value)} placeholder="показывается под заголовком секции" />
+                <div className="col-span-2 flex gap-2 pt-1">
+                  <Button type="submit">добавить группу</Button>
+                </div>
+              </form>
+            ) : null}            {!groups || groups.length === 0 ? (
               <Empty text="групп нет" hint="например: «Офис МСК», «удалёнка», «Дом». Без групп все машины лежат в секции «Без группы»" />
             ) : (
               <Table>
@@ -479,29 +502,6 @@ export function Registry(props: { session: Session }) {
                 </TableBody>
               </Table>
             )}
-            {can ? (
-              <form
-                className={FORM}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  run("POST", "/groups", { name: gname, description: gdesc });
-                  setGname("");
-                  setGdesc("");
-                }}
-              >
-                <Label htmlFor="gname" className="fs-xs">
-                  имя группы
-                </Label>
-                <Input id="gname" value={gname} onChange={(e) => setGname(e.target.value)} required />
-                <Label htmlFor="gdesc" className="fs-xs">
-                  описание
-                </Label>
-                <Input id="gdesc" value={gdesc} onChange={(e) => setGdesc(e.target.value)} placeholder="показывается под заголовком секции" />
-                <div className="col-span-2 flex gap-2 pt-1">
-                  <Button type="submit">добавить группу</Button>
-                </div>
-              </form>
-            ) : null}
           </PanelCard>
           ) : null}
           </div>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, ago, fmtStamp, ApiError } from "../api";
-import { Badge, Chip, Empty, EnumSelect, ErrNote, Row, SkeletonRows, Tile } from "../ui";
+import { Badge, Chip, Empty, EnumSelect, ErrNote, Row, SkeletonRows, Tile, Usage } from "../ui";
 import { eventWord, moduleWord, pct, payloadText, size, uptime } from "../format";
 import {
   type DetailResp,
@@ -45,6 +45,7 @@ const OPS_JOURNAL = [
 const TABS: [string, string][] = [
   ["main", "Главная"],
   ["specs", "Технические характеристики"],
+  ["disks", "Диски"],
   ["ops", "Журнал устройства"],
   ["events", "Журнал машины"],
   ["snapshots", "Снимки"],
@@ -425,6 +426,8 @@ export function DeviceDetail(props: { code: string; session: Session }) {
   const dev = data.device;
   const hw: Hardware = data.hardware ?? {};
   const disks = hw.disks ?? [];
+  const diskTotal = disks.reduce((a, d) => a + d.size_mb, 0);
+  const diskFree = disks.reduce((a, d) => a + d.free_mb, 0);
   const mem = hw.memory;
   const cpu = hw.cpu;
   const opsEvents = (events ?? []).filter((e) => OPS_JOURNAL.includes(e.type));
@@ -628,22 +631,6 @@ export function DeviceDetail(props: { code: string; session: Session }) {
                 )}
               </SpecBlock>
 
-              <SpecBlock title="Накопители">
-                {disks.length > 0 ? (
-                  disks.map((d, i) => (
-                    <Spec
-                      key={d.serial + i}
-                      k={d.name || "Накопитель " + (i + 1)}
-                      v={[d.type, size(d.size_mb), "свободно " + size(d.free_mb), d.system ? "системный" : "", d.serial || ""]
-                        .filter((x) => x)
-                        .join(" · ")}
-                    />
-                  ))
-                ) : (
-                  <MissingNote module="disks" />
-                )}
-              </SpecBlock>
-
               <SpecBlock title="Видеокарты">
                 {hw.gpu && hw.gpu.length > 0 ? (
                   hw.gpu.map((g, i) => (
@@ -697,6 +684,41 @@ export function DeviceDetail(props: { code: string; session: Session }) {
                   <MissingNote module="rustdesk" />
                 )}
               </SpecBlock>
+            </>
+          ) : null}
+
+          {tab === "disks" ? (
+            <>
+              <div className="fs-xs text-muted-foreground mb-4">данные последнего принятого репорта агента</div>
+              {disks.length === 0 ? (
+                <MissingNote module="disks" />
+              ) : (
+                <>
+                  <SpecBlock title="Всего по накопителям">
+                    <Spec k="Объём" v={size(diskTotal)} />
+                    <Spec k="Занято" v={size(diskTotal - diskFree) + " · " + pct(diskTotal - diskFree, diskTotal) + "%"} />
+                    <Spec k="Свободно" v={size(diskFree)} />
+                    <div className="pt-2">
+                      <Usage used={size(diskTotal - diskFree)} total={size(diskTotal)} pct={pct(diskTotal - diskFree, diskTotal)} />
+                    </div>
+                  </SpecBlock>
+                  {disks.map((d, i) => {
+                    const used = d.size_mb - d.free_mb;
+                    return (
+                      <SpecBlock key={d.serial + i} title={d.name || "Накопитель " + (i + 1)}>
+                        <div className="py-1.5">
+                          <Usage used={size(used)} total={size(d.size_mb)} pct={pct(used, d.size_mb)} />
+                        </div>
+                        <Spec k="Тип" v={d.type || "—"} />
+                        <Spec k="Занято" v={size(used) + " · " + pct(used, d.size_mb) + "%"} />
+                        <Spec k="Свободно" v={size(d.free_mb)} />
+                        <Spec k="Роль" v={d.system ? "системный" : "данные"} />
+                        <Spec k="Серийный номер" v={<span className="font-mono break-all">{d.serial || "—"}</span>} />
+                      </SpecBlock>
+                    );
+                  })}
+                </>
+              )}
             </>
           ) : null}
 
