@@ -192,11 +192,16 @@ func (t *Tool) Install() error {
 	if err != nil {
 		return err
 	}
-	t.log("скачан агент " + version)
+	t.log("скачан агент " + version + ", записываю бинарник")
 	if err := writeExe(t.M.AgentExePath(), raw); err != nil {
 		return err
 	}
-	return t.M.RunAgentInstall()
+	t.log("бинарник записан, запускаю установщик агента")
+	if err := t.M.RunAgentInstall(); err != nil {
+		return err
+	}
+	t.log("установка агента завершена")
+	return nil
 }
 
 // Update — обновление существующей установки: остановить службу, заменить

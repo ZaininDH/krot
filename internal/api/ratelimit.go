@@ -15,7 +15,7 @@ type RateLimiter struct {
 }
 
 // DefaultLimits — лимиты по имени эндпоинта.
-var DefaultLimits = map[string]int{"enroll": 20, "report": 120, "login": 10, "release": 60, "setup": 30}
+var DefaultLimits = map[string]int{"enroll": 20, "report": 120, "login": 10, "release": 120, "setup": 30}
 
 func NewRateLimiter(limits map[string]int) *RateLimiter {
 	l := &RateLimiter{limits: limits, hits: map[string][]time.Time{}, now: time.Now}

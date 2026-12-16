@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -56,7 +57,20 @@ var (
 	procShowWindow       = user32.NewProc("ShowWindow")
 	procReleaseCapture   = user32.NewProc("ReleaseCapture")
 	procGetModuleHandle  = kernel32.NewProc("GetModuleHandleW")
+	procCreateMutexW     = kernel32.NewProc("CreateMutexW")
 )
+
+// singleInstance — мьютекс Local\krot-setup: инсталлятор один на сеанс.
+func singleInstance() bool {
+	h, _, err := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("Local\\krot-setup"))))
+	if h == 0 {
+		return true
+	}
+	if errno, ok := err.(syscall.Errno); ok && errno == 183 { // ERROR_ALREADY_EXISTS
+		return false
+	}
+	return true
+}
 
 const (
 	idYes = 6
@@ -198,6 +212,14 @@ func elevate(server string) bool {
 }
 
 func run() {
+	// один инсталлятор на машину: два окна — два опроса канала и путаница
+	if !singleInstance() {
+		procMessageBoxW.Call(0,
+			uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("Инсталлятор уже запущен — посмотрите на его окно."))),
+			uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("krot-setup"))),
+			uintptr(0x10))
+		return
+	}
 	// WebView2 runtime: без него окна не будет — скажем человеку, а не помрём молча
 	if v, err := webviewloader.GetInstalledVersion(); err != nil || v == "" {
 		setupLog("WebView2 runtime не найден: err=%v версия=%q", err, v)
@@ -232,11 +254,12 @@ func run() {
 	setupLog("цикл событий завершён, выход")
 }
 
-// startSnapshotLoop — снимок состояния каждые 3 с: getStatus отдаёт данные из
-// памяти, интерфейс не ждёт сеть.
+// startSnapshotLoop — снимок состояния каждые 15 с: getStatus отдаёт данные
+// из памяти, интерфейс не ждёт сеть. Частый опрос channels упирался в
+// rate-limit сервера (429, инцидент 2026-12-16).
 func startSnapshotLoop() {
 	go func() {
-		t := time.NewTicker(3 * time.Second)
+		t := time.NewTicker(15 * time.Second)
 		defer t.Stop()
 		for range t.C {
 			state.mu.Lock()

@@ -136,13 +136,36 @@ func (machine) StopAgent() error {
 
 // runAgent — krot-agent.exe <команда>: установка и снятие службы. Бинарник
 // собран без консоли, поэтому вывод CombinedOutput почти пуст: подробности —
-// в журнале установки агента.
+// в журнале установки агента, его хвост добавляется к ошибке.
 func (machine) runAgent(cmd string) error {
 	out, err := exec.Command(AgentExePath(), cmd).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("krot-agent %s: %v (%s)", cmd, err, strings.TrimSpace(string(out)))
+	if err == nil {
+		return nil
 	}
-	return nil
+	msg := fmt.Sprintf("krot-agent %s: %v", cmd, err)
+	if s := strings.TrimSpace(string(out)); s != "" {
+		msg += " (" + s + ")"
+	}
+	if tail := logTail(InstallLogPath(), 10); tail != "" {
+		msg += "; install.log: " + tail
+	}
+	return fmt.Errorf("%s", msg)
+}
+
+// logTail — последние строки журнала инсталлятора агента.
+func logTail(path string, n int) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	if len(b) > 4096 {
+		b = b[len(b)-4096:]
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, " | ")
 }
 
 func (machine) RunAgentInstall() error   { return machine{}.runAgent("install") }
