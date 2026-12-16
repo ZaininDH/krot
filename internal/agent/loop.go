@@ -14,8 +14,11 @@ import (
 	"github.com/ZaininDH/krot/internal/api"
 )
 
-// agentSources: откуда агент читает репозиторий. KROT_SOURCES задаёт зеркало
-// (spec §4: sources[] разрешены); без него — GitHub.
+// agentSources: откуда агент читает канал релизов. Первыми — сервера из
+// конфигурации (релизы на сервере krot, план 2026-12-16), затем GitHub
+// запасным: канал там замрёт на последней опубликованной версии, и это
+// безопасно — версия ниже локальной отвергается. KROT_SOURCES переопределяет
+// список целиком (зеркала и тесты).
 func agentSources(d *Deps) []string {
 	if v := os.Getenv("KROT_SOURCES"); v != "" {
 		var out []string
@@ -28,7 +31,15 @@ func agentSources(d *Deps) []string {
 			return out
 		}
 	}
-	return DefaultSources(envRepo())
+	var out []string
+	if d.Config != nil {
+		for _, e := range d.Config.Endpoints {
+			if e = strings.TrimSuffix(strings.TrimSpace(e), "/"); e != "" {
+				out = append(out, e)
+			}
+		}
+	}
+	return append(out, DefaultSources(envRepo())...)
 }
 
 func envRepo() string {

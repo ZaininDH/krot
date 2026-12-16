@@ -25,6 +25,11 @@ type Server struct {
 	publisher    Publisher
 	configSigner func(body []byte) (string, error)
 	panelDir     string
+	// Релизы агента на сервере (план 2026-12-16): подписант канала,
+	// каталог бинарников и файл публичного keyring.
+	releaseSigner func(body []byte) (string, error)
+	releaseDir    string
+	rootFile      string
 }
 
 // NewServer собирает сервер. geo может быть nil: тогда гео не определяется,
@@ -44,6 +49,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/v1/healthz", s.healthz)
 	mux.Handle("POST /api/v1/enroll", RateLimit(s.limiter, "enroll", http.HandlerFunc(s.enroll)))
 	mux.Handle("POST /api/v1/report", RateLimit(s.limiter, "report", RequireBearer(s.st, http.HandlerFunc(s.report))))
+	// раздача релизов анонимна: агент читает канал и бинарник без credential
+	mux.Handle("GET /root.json", RateLimit(s.limiter, "release", http.HandlerFunc(s.serveRootJSON)))
+	mux.Handle("GET /releases/", RateLimit(s.limiter, "release", http.HandlerFunc(s.serveReleaseFiles)))
 	s.registerPanel(mux)
 	s.registerAdmin(mux)
 	// панель статически: единственная сборка, отдаётся тем же бинарником

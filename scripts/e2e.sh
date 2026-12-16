@@ -17,6 +17,7 @@ trap cleanup EXIT
 
 go build -o "$DATA/krot" ./cmd/krot
 export KROT_DATA="$DATA"
+export KROT_RELEASE_KEY="$DATA/release.key"
 BIN="$DATA/krot"
 
 py() { python3 -c "$1" ; }
@@ -26,6 +27,7 @@ step() { echo "== $*"; }
 step "keygen"
 $BIN keygen root | grep -q 'публичный'
 $BIN keygen config | grep -q 'публичный'
+$BIN keygen release | grep -q 'публичный'
 
 step "admin add"
 $BIN admin add boss secret-word-1 operator | grep -q 'аккаунт boss'
@@ -191,6 +193,7 @@ if $BIN check config "$DATA/config.json" "$SIG"; then
   echo "check принял неавторизованный ключ роли"; exit 1
 fi
 $BIN authorize config 2>&1 | grep -q 'авторизована'
+$BIN authorize release 2>&1 | grep -q 'авторизована'
 $BIN check config "$DATA/config.json" "$SIG" | grep -q 'цепка проходит'
 printf ' tampered' >> "$DATA/config.json"
 if $BIN check config "$DATA/config.json" "$SIG"; then
@@ -198,6 +201,37 @@ if $BIN check config "$DATA/config.json" "$SIG"; then
 fi
 # корень доверия публикуется как root.json
 [[ -s "$DATA/root.json" ]]
+
+step "релизы: загрузка, канал, цепочка, скачивание"
+# сервер подписывает канал release-ключом и раздаёт его анонимно
+printf 'fake-agent-binary-e2e' > "$DATA/agent.exe"
+RC=$(curl -s -o "$DATA/release.json" -w '%{http_code}' -X POST "$BASE/api/v1/releases" \
+  -b "$DATA/cookies" -H "X-CSRF-Token: $CSRF" \
+  -F version=1.0.0 -F channel=stable -F "file=@$DATA/agent.exe")
+[[ $RC == 200 ]] || { cat "$DATA/release.json"; exit 1; }
+SHA=$(py "import json;print(json.load(open('$DATA/release.json'))['sha256'])")
+LSHA=$(sha256sum "$DATA/agent.exe" | cut -d' ' -f1)
+[[ "$SHA" == "$LSHA" ]]
+# канал и подпись скачиваются, цепочка проходит по файлам с сервера
+curl -fsS "$BASE/releases/stable.json" -o "$DATA/chan.json"
+curl -fsS "$BASE/releases/stable.sig" -o "$DATA/chan.sig"
+$BIN check release "$DATA/chan.json" "@$DATA/chan.sig" | grep -q 'цепка проходит'
+# бинарник скачивается байт в байт; неизвестная версия — 404
+curl -fsS "$BASE/releases/download/stable/1.0.0/agent.exe" -o "$DATA/dl.exe"
+cmp "$DATA/dl.exe" "$DATA/agent.exe"
+set +e
+D404=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/releases/download/stable/9.9.9/agent.exe")
+set -e
+[[ $D404 == 404 ]]
+# версия канала только растёт
+set +e
+R422=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/releases" \
+  -b "$DATA/cookies" -H "X-CSRF-Token: $CSRF" \
+  -F version=0.9.0 -F channel=stable -F "file=@$DATA/agent.exe")
+set -e
+[[ $R422 == 422 ]]
+# список панели содержит релиз
+curl -fsS "$BASE/api/v1/releases" -b "$DATA/cookies" | grep -q '1.0.0'
 
 step "export / import"
 $BIN export "$DATA/dump.json"

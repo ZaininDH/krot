@@ -185,6 +185,11 @@ type Store interface {
 	SaveConfigState(version int, body []byte, publishedBy string) error
 	ConfigState() (int, []byte, string, error)
 
+	SaveRelease(channel, version string, body, sig []byte, publishedBy string) error
+	LatestRelease(channel string) (ReleaseRow, error)
+	ReleaseBy(channel, version string) (ReleaseRow, error)
+	ListReleases() ([]ReleaseRow, error)
+
 	SaveGeoCache(ip, country, region, city, isp string, at string) error
 	GeoCache(ip string, ttlSec int) (string, bool, error)
 	LastGeoCities(deviceID int64, limit int) ([]string, error)

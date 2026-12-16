@@ -74,10 +74,15 @@ func ClientIP(r *http.Request) string {
 	return r.RemoteAddr
 }
 
-// BodyLimit: чтение тела ограничено MaxBody, превышение — 413.
+// BodyLimit: чтение тела ограничено MaxBody, превышение — 413. Исключение —
+// загрузка релиза: бинарник агента больше 1 MiB (план релизов 2026-12-16).
 func BodyLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, int64(model.MaxBody))
+		limit := int64(model.MaxBody)
+		if r.Method == "POST" && r.URL.Path == "/api/v1/releases" {
+			limit = releaseMaxBody
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }

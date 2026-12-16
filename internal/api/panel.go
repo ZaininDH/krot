@@ -28,6 +28,7 @@ func (s *Server) registerPanel(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/groups", s.RequireSession(false, http.HandlerFunc(s.groups)))
 	mux.Handle("GET /api/v1/users", s.RequireSession(false, http.HandlerFunc(s.users)))
 	mux.Handle("GET /api/v1/config", s.RequireSession(false, http.HandlerFunc(s.configState)))
+	mux.Handle("GET /api/v1/releases", s.RequireSession(false, http.HandlerFunc(s.releaseList)))
 }
 
 func (s *Server) registerAdmin(mux *http.ServeMux) {
@@ -55,6 +56,7 @@ func (s *Server) registerAdmin(mux *http.ServeMux) {
 	mux.Handle("PUT /api/v1/users/{id}", s.RequireSession(true, http.HandlerFunc(s.updateUser)))
 	mux.Handle("DELETE /api/v1/users/{id}", s.RequireSession(true, http.HandlerFunc(s.deleteUser)))
 	mux.Handle("POST /api/v1/config", s.RequireSession(true, http.HandlerFunc(s.publishConfig)))
+	mux.Handle("POST /api/v1/releases", s.RequireSession(true, http.HandlerFunc(s.publishRelease)))
 }
 
 // body разбирает JSON тела в target; ошибки пишутся сразу.

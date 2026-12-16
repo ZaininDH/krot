@@ -187,6 +187,18 @@ func serve() {
 			})
 		}
 	}
+	// релизы агента: подпись канала release-ключом и раздача бинарников
+	// из каталога (план релизов 2026-12-16)
+	if keyPath := os.Getenv("KROT_RELEASE_KEY"); keyPath != "" {
+		priv, err := keys.LoadPrivate(keyPath)
+		if err == nil {
+			srv.SetReleaseSigner(func(body []byte) (string, error) {
+				return keys.Sign(priv, body), nil
+			})
+		}
+	}
+	srv.SetReleaseDir(filepath.Join(dataDir(), "releases"))
+	srv.SetRootFile(filepath.Join(dataDir(), "root.json"))
 	addr := fmt.Sprintf(":%d", *port)
 	fmt.Fprintf(os.Stderr, "krot serve на %s, данные %s\n", addr, dataDir())
 	if err := http.ListenAndServe(addr, srv.Routes()); err != nil {

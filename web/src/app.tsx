@@ -8,12 +8,14 @@ import { Events } from "./views/events";
 import { Registry } from "./views/registry";
 import { Users } from "./views/users";
 import { Config } from "./views/config";
+import { Releases } from "./views/releases";
 import { Badge, SkeletonRows } from "./ui";
 import { Button } from "./components/ui/button";
 import { cn } from "./lib/utils";
 
 // NAV — разделы панели, сгруппированные с разделителями: machines отдельно,
-// справочные разделы вместе, админ-разделы (доступ, конфиг, выгрузка) вместе.
+// справочные разделы вместе, админ-разделы (доступ, конфиг, релизы, выгрузка)
+// вместе.
 const NAV: [string, string][][] = [
   [["devices", "Машины"]],
   [
@@ -23,6 +25,7 @@ const NAV: [string, string][][] = [
   [
     ["users", "Доступ"],
     ["config", "Конфигурация"],
+    ["releases", "Релизы"],
     ["export", "Выгрузка"],
   ],
 ];
@@ -115,6 +118,7 @@ export function App() {
           {view === "registry" ? <Registry session={session} /> : null}
           {view === "users" ? <Users session={session} /> : null}
           {view === "config" ? <Config session={session} /> : null}
+          {view === "releases" ? <Releases session={session} /> : null}
           {view === "export" ? <Export /> : null}
         </main>
       </div>

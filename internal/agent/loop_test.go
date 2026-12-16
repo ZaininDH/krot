@@ -304,6 +304,38 @@ func TestRunOnceStateFromReport(t *testing.T) {
 	}
 }
 
+// источники канала: сервер из конфигурации первым, GitHub запасным;
+// KROT_SOURCES переопределяет всё (план релизов 2026-12-16)
+func TestAgentSourcesServerFirst(t *testing.T) {
+	if os.Getenv("KROT_SOURCES") != "" {
+		t.Skip("KROT_SOURCES задан в окружении")
+	}
+	d := testDeps(t, nil)
+	d.Config = &api.ConfigDoc{Endpoints: []string{"https://krot.test/", "https://old.test"}}
+	got := agentSources(d)
+	want := []string{"https://krot.test", "https://old.test",
+		"https://raw.githubusercontent.com/ZaininDH/krot/main"}
+	if len(got) != len(want) {
+		t.Fatalf("источники %v, нужно %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("источник %d: %q, нужно %q", i, got[i], want[i])
+		}
+	}
+	// без конфигурации — только GitHub
+	d.Config = nil
+	got = agentSources(d)
+	if len(got) != 1 || got[0] != want[2] {
+		t.Fatalf("без конфигурации: %v", got)
+	}
+	// KROT_SOURCES переопределяет
+	t.Setenv("KROT_SOURCES", "https://mirror.test")
+	if got := agentSources(d); len(got) != 1 || got[0] != "https://mirror.test" {
+		t.Fatalf("KROT_SOURCES: %v", got)
+	}
+}
+
 // конфигурация из ответа на репорт применяется без перезапуска: интервал и
 // версия становятся новыми со следующего прогона, конфигурация пишется на диск
 // (план переезда 2026-12-16)
