@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -41,17 +42,51 @@ const defaultServer = "https://krot.zaininlab.ru"
 var uiHTML string
 
 var (
-	shell32 = windows.NewLazySystemDLL("shell32.dll")
-	user32  = windows.NewLazySystemDLL("user32.dll")
+	shell32  = windows.NewLazySystemDLL("shell32.dll")
+	user32   = windows.NewLazySystemDLL("user32.dll")
+	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
 
-	procShellExecuteW = shell32.NewProc("ShellExecuteW")
-	procMessageBoxW   = user32.NewProc("MessageBoxW")
+	procShellExecuteW    = shell32.NewProc("ShellExecuteW")
+	procMessageBoxW      = user32.NewProc("MessageBoxW")
+	procGetWindowLongW   = user32.NewProc("GetWindowLongW")
+	procSetWindowLongW   = user32.NewProc("SetWindowLongW")
+	procSetWindowLongPtr = user32.NewProc("SetWindowLongPtrW")
+	procCallWindowProcW  = user32.NewProc("CallWindowProcW")
+	procSetWindowPos     = user32.NewProc("SetWindowPos")
+	procSendMessageW     = user32.NewProc("SendMessageW")
+	procLoadImageW       = user32.NewProc("LoadImageW")
+	procGetSystemMetrics = user32.NewProc("GetSystemMetrics")
+	procShowWindow       = user32.NewProc("ShowWindow")
+	procReleaseCapture   = user32.NewProc("ReleaseCapture")
+	procGetModuleHandle  = kernel32.NewProc("GetModuleHandleW")
 )
 
 const (
 	idYes = 6
 	// MB_YESNO | MB_ICONWARNING
 	msgBoxStyle = 0x0004 | 0x0030
+
+	// стили и сообщения для безрамочного окна
+	gwlStyle        = ^uintptr(15) // -16: GWL_STYLE
+	gwlWndProc      = ^uintptr(3)  // -4: GWLP_WNDPROC
+	wsCaption       = 0x00C00000
+	wsThickFrame    = 0x00040000
+	wsMinimizeBox   = 0x00020000
+	wsMaximizeBox   = 0x00010000
+	swpNomove       = 0x0002
+	swpNosize       = 0x0001
+	swpNozorder     = 0x0004
+	swpFrameChanged = 0x0020
+	wmNccalcsize    = 0x0083
+	wmNclButtonDown = 0x00A1
+	wmSeticon       = 0x0080
+	htCaption       = 2
+	swMinimize      = 2
+	imageIcon       = 1
+	lrDefaultSize   = 0x40
+	lrShared        = 0x8000
+	smCxIcon        = 0x0B
+	smCyIcon        = 0x0C
 )
 
 // appState — общее состояние интерфейса (опрос) и горутин операций.
@@ -67,6 +102,10 @@ type appState struct {
 var (
 	state     appState
 	serverURL string
+	// appHwnd — окно webview (безрамочное, с HTML-заголовком);
+	// appOrigProc — wndproc библиотеки, который наш подкласс вызывает дальше
+	appHwnd     uintptr
+	appOrigProc uintptr
 )
 
 // logPath — журнал инсталлятора в %TEMP%: у GUI-процесса без консоли
@@ -191,6 +230,7 @@ func run() {
 		return
 	}
 	defer w.Destroy()
+	setupFrameless(w)
 	bindAll(w)
 	w.SetHtml(uiHTML)
 	setupLog("интерфейс готов, цикл событий")
@@ -252,6 +292,58 @@ func bindAll(w webview.WebView) {
 		return startOp("удаление агента", func() error { return makeTool().Uninstall() }), nil
 	})
 	_ = w.Bind("closeApp", func() { w.Dispatch(func() { w.Terminate() }) })
+	// перетаскивание безрамочного окна: система начинается drag с точки,
+	// где JS позвал нас (mousedown на HTML-заголовке)
+	_ = w.Bind("dragWindow", func() {
+		procReleaseCapture.Call()
+		procSendMessageW.Call(appHwnd, wmNclButtonDown, htCaption, 0)
+	})
+	_ = w.Bind("minimizeApp", func() { w.Dispatch(func() { procShowWindow.Call(appHwnd, swMinimize) }) })
+}
+
+// setupFrameless: убираем стандартный заголовок (окно становится безрамочным,
+// клиентская площадь — всё окно), вшиваем свою иконку и ставим подкласс,
+// который гасит WM_NCCALCSIZE. Заголовок — HTML (ui.html), перетаскивание —
+// dragWindow → WM_NCLBUTTONDOWN/HTCAPTION.
+func setupFrameless(w webview.WebView) {
+	appHwnd = uintptr(w.Window())
+	if appHwnd == 0 {
+		setupLog("Window() вернул 0: рамочный режим")
+		return
+	}
+	style, _, _ := procGetWindowLongW.Call(appHwnd, gwlStyle)
+	style &^= uintptr(wsCaption | wsThickFrame | wsMinimizeBox | wsMaximizeBox)
+	procSetWindowLongW.Call(appHwnd, gwlStyle, style)
+	procSetWindowPos.Call(appHwnd, 0, 0, 0, 0, 0,
+		uintptr(swpNomove|swpNosize|swpNozorder|swpFrameChanged))
+	old, _, _ := procSetWindowLongPtr.Call(appHwnd, gwlWndProc, syscall.NewCallback(frameProc))
+	appOrigProc = old
+	// иконка: taskbar и Alt-Tab (файл .exe получает её из ресурсов сборки)
+	hInst, _, _ := procGetModuleHandle.Call(0)
+	cx, _, _ := procGetSystemMetrics.Call(smCxIcon)
+	cy, _, _ := procGetSystemMetrics.Call(smCyIcon)
+	icon, _, _ := procLoadImageW.Call(hInst, imageIcon, imageIcon, cx, cy, lrDefaultSize|lrShared)
+	if icon != 0 {
+		procSendMessageW.Call(appHwnd, wmSeticon, 1, icon) // ICON_BIG
+		procSendMessageW.Call(appHwnd, wmSeticon, 0, icon) // ICON_SMALL
+	}
+	setupLog("безрамочное окно: style=0x%x иконка=%d подкласс=%d", style, icon, old)
+}
+
+// frameProc: WM_NCCALCSIZE → клиентская площадь равна всему окну (стандартный
+// заголовок не рисуется); остальное — wndproc библиотеки.
+func frameProc(hwnd, msg, wParam, lParam uintptr) uintptr {
+	switch msg {
+	case wmNccalcsize:
+		if wParam != 0 {
+			return 0
+		}
+	}
+	if appOrigProc == 0 {
+		return 0
+	}
+	r, _, _ := procCallWindowProcW.Call(appOrigProc, hwnd, msg, wParam, lParam)
+	return r
 }
 
 // startOp — долгая операция в горутине; обработчик отвечает сразу, интерфейс

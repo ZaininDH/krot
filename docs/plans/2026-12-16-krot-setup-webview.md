@@ -45,3 +45,34 @@ cmd/krot-setup/
   (служба/агент/машина), установка/обновление/перезапуск/удаление работают,
   журнал пишется.
 - Машина без WebView2 (если найдётся): понятное сообщение, а не тихий выход.
+## v2.1.0 (2026-12-16): заголовок, иконка, подпись
+
+Дополнительно к WebView2-интерфейсу — по запросу владельца:
+
+1. **Безрамочное окно со своим заголовком**: стандартная полоска убрана
+   (WM_NCCALCSIZE → клиентская площадь равна окну, стили без WS_CAPTION),
+   заголовок — HTML в стиле панели (wordmark, свернуть, закрыть); перетаскивание
+   — mousedown на заголовке → `dragWindow` → ReleaseCapture +
+   WM_NCLBUTTONDOWN/HTCAPTION. HWND берётся из `w.Window()` (интерфейс
+   go-webview2), подкласс — SetWindowLongPtrW + CallWindowProcW в wndproc
+   библиотеки.
+2. **Иконка**: глиф агента («кольцо с точкой», пропорции internal/agent.Glyph)
+   — генератор `scripts/genicon` рисует размеры 16–256 с суперсэмплингом,
+   `icon.ico` (PNG-записи) + `resources.syso` через windres
+   (`--preprocessor=cpp`, binutils-mingw-w64). В exe: иконка файла, taskbar
+   и Alt-Tab (WM_SETICON), версия файла, манифест.
+3. **Манифест**: requireAdministrator (UAC сам, обходной путь runas остаётся
+   запасным) + PerMonitorV2 (чёткий рендер на любом DPI).
+4. **Самоподпись**: сертификат `CN=Krot Agent Installer (self-signed),
+   O=ZaininLab` (RSA 3072, до 2036), ключ и сертификат —
+   `/root/.secrets/krot/codesign-{key.pem,cert.pem}` (600); подпись
+   osslsigncode (sha256 + метка времени TSA digicert). PFX-вариант отклонён:
+   openssl-3-шифрование pfx osslsigncode не читает — PEM работает.
+   Pfx-файлы (codesign.pfx/.pass) — нерабочий след, можно удалить.
+   Полное доверие SmartScreen самоподпись не даёт; для парка сертификат можно
+   раздать в хранилище доверенных издателей.
+5. **build-setup.sh** — весь пайплайн: иконка → ресурсы → сборка → подпись →
+   sha256.
+
+v2.1.0: sha256 `ce36ac9fe5b529f60804e6b753a69d733d004bec75eebb4479bedbd1be37de60`,
+залит через панель (раздел «Установка»), скачивание сверено.

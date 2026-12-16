@@ -15,12 +15,25 @@
   body {
     background: var(--bg); color: var(--text);
     font: 13px/1.5 "Segoe UI", system-ui, sans-serif;
-    padding: 20px 22px; user-select: none;
+    user-select: none; overflow: hidden;
   }
-  h1 { font-size: 16px; font-weight: 600; letter-spacing: .01em; }
-  h1 .ot { color: var(--primary); }
-  .sub { color: var(--muted); font-size: 12px; margin-top: 3px; }
-  .ver { font: 11px Consolas, monospace; color: var(--muted); margin-left: 8px; }
+  /* заголовок окна: окно безрамочное, тянется мусором dragWindow (mousedown) */
+  .titlebar {
+    height: 36px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 6px 0 14px; background: var(--bg); border-bottom: 1px solid var(--border);
+  }
+  .tb-title { font-size: 12px; font-weight: 600; color: var(--muted); }
+  .tb-title .ot { color: var(--primary); }
+  .ver { font: 11px Consolas, monospace; color: var(--muted); margin-left: 8px; font-weight: 400; }
+  .tb-btns { display: flex; gap: 2px; }
+  button.tb {
+    width: 40px; height: 26px; padding: 0; border: none; background: transparent;
+    color: var(--muted); border-radius: 6px; font-size: 13px; line-height: 1;
+  }
+  button.tb:hover { background: var(--secondary); color: var(--text); }
+  button.tb-x:hover { background: var(--offline); color: #fff; }
+  .content { padding: 8px 20px 20px; }
+  .sub { color: var(--muted); font-size: 12px; margin: 2px 0 0; }
   .card {
     background: var(--card); border: 1px solid var(--border);
     border-radius: 10px; padding: 15px 16px; margin-top: 14px;
@@ -61,7 +74,14 @@
 </style>
 </head>
 <body>
-<h1>kr<span class="ot">ot</span> — установка агента<span class="ver" id="ver"></span></h1>
+<div class="titlebar" id="titlebar">
+  <div class="tb-title">kr<span class="ot">ot</span> — установка агента<span class="ver" id="ver"></span></div>
+  <div class="tb-btns">
+    <button class="tb" id="b-min" title="свернуть">&#x2212;</button>
+    <button class="tb tb-x" id="b-x" title="закрыть">&#x2715;</button>
+  </div>
+</div>
+<div class="content">
 <div class="sub">ставит агента с сервера krot и чинит установку: обновление, перезапуск службы, удаление</div>
 
 <div class="card">
@@ -80,10 +100,10 @@
     <button class="primary" id="b-install">Установить агент</button>
     <button id="b-restart">Перезапустить службу</button>
     <button class="danger" id="b-remove">Удалить агента</button>
-    <button class="spacer" id="b-close">Закрыть</button>
   </div>
   <div id="opline"></div>
   <div id="log"></div>
+</div>
 </div>
 
 <script>
@@ -172,7 +192,13 @@ $("b-remove").onclick = () => {
     call("uninstall");
   }
 };
-$("b-close").onclick = () => call("closeApp");
+$("b-min").onclick = () => call("minimizeApp");
+$("b-x").onclick = () => call("closeApp");
+// перетаскивание окна: mousedown на заголовке (не на кнопках) → система
+$("titlebar").addEventListener("mousedown", (e) => {
+  if (e.target.closest("button")) return;
+  window.dragWindow().catch(() => {});
+});
 $("server").onchange = async () => {
   const v = $("server").value.trim();
   if (v) {
