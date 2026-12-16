@@ -84,8 +84,17 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 		accepted = append(accepted, res)
 	}
 	// state отдаётся вместе с принятым: лоток показывает «ожидает одобрения»,
-	// пока оператор не одобрил. agent.json при этом не трогается (spec §18)
-	WriteJSON(w, r, map[string]any{"accepted": accepted, "state": dev.State})
+	// пока оператор не одобрил. agent.json при этом не трогается (spec §18).
+	// Конфигурация приходит агенту с каждым репортом (план переезда
+	// 2026-12-16): интервал, модули и канал применяются без перезапуска.
+	resp := map[string]any{"accepted": accepted, "state": dev.State}
+	if _, body, _, err := s.st.ConfigState(); err == nil && len(body) > 0 {
+		var doc ConfigDoc
+		if json.Unmarshal(body, &doc) == nil {
+			resp["config"] = doc
+		}
+	}
+	WriteJSON(w, r, resp)
 }
 
 // accept принимает один снимок: дедуп, железо, время репорта, гео, событие.

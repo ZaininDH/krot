@@ -147,6 +147,61 @@ func fetchTriple(fetch Fetcher, src string) (root, body, sig []byte, err error) 
 	return
 }
 
+// AcceptServerConfig: конфигурация из ответа на репорт (план переезда
+// 2026-12-16). Сервер — источник истины: TLS и credential гарантия доставки,
+// подпись не проверяется. Правила те же, что для конфигурации из репозитория:
+// валидность полей и монотонность версии. Ошибка — прежняя конфигурация
+// остаётся в силе.
+func AcceptServerConfig(raw any, current *api.ConfigDoc) (*api.ConfigDoc, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return nil, err
+	}
+	var doc api.ConfigDoc
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return nil, fmt.Errorf("конфигурация в ответе: %v", err)
+	}
+	if problems := doc.Validate(); len(problems) > 0 {
+		return nil, errors.New(strings.Join(problems, "; "))
+	}
+	if current != nil && doc.ConfigVersion < current.ConfigVersion {
+		return nil, fmt.Errorf("config_version %d ниже локальной %d", doc.ConfigVersion, current.ConfigVersion)
+	}
+	return &doc, nil
+}
+
+// applyResponseConfig: принимает конфигурацию из ответа на репорт и пишет её
+// на диск. Отвергнутая — только запись в журнал, прежняя остаётся в силе.
+// Адрес сервера переключается на первый (приоритетный) адрес нового списка.
+func (d *Deps) applyResponseConfig(raw any) {
+	doc, err := AcceptServerConfig(raw, d.Config)
+	if err != nil {
+		if raw != nil {
+			d.log("конфигурация: " + err.Error())
+		}
+		return
+	}
+	if doc == nil {
+		return
+	}
+	d.Config = doc
+	if d.ConfigPath != "" {
+		if err := SaveConfig(d.ConfigPath, doc); err != nil {
+			d.log("конфигурация: " + err.Error())
+		}
+	}
+	if t, ok := d.Transport.(*HTTPTransport); ok && len(doc.Endpoints) > 0 {
+		base := strings.TrimSuffix(doc.Endpoints[0], "/")
+		if base != "" && base != t.Base {
+			t.Base = base
+			d.log("адрес сервера: " + base)
+		}
+	}
+}
+
 // marshalConfig — канонические байты тела; подпись ставится на них.
 func marshalConfig(doc *api.ConfigDoc) ([]byte, error) { return json.Marshal(doc) }
 

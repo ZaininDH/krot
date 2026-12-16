@@ -304,6 +304,75 @@ func TestRunOnceStateFromReport(t *testing.T) {
 	}
 }
 
+// конфигурация из ответа на репорт применяется без перезапуска: интервал и
+// версия становятся новыми со следующего прогона, конфигурация пишется на диск
+// (план переезда 2026-12-16)
+func TestRunOnceAppliesConfigFromResponse(t *testing.T) {
+	tr := &fakeTransport{AcceptAll: true, replies: []*Response{
+		reply(200, `{"device_code":"KR-ABCD","credential":"krt1_0000dead","state":"approved"}`),
+		reply(200, `{"accepted":[{"accepted":{"sha256":"deadbeef","status":"ok"}}],"state":"active",`+
+			`"config":{"fleet_id":"krot-office","config_version":2,"interval_sec":300,"offline_after_sec":600,`+
+			`"modules":["base"],"endpoints":["https://krot.test"],"panel":"https://krot.test","channel":"stable"}}`),
+	}}
+	d := testDeps(t, tr)
+	d.ConfigPath = filepath.Join(filepath.Dir(d.StatePath), "config.json")
+	if err := RunOnce(d); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if d.Config == nil || d.Config.ConfigVersion != 2 || d.Config.IntervalSec != 300 {
+		t.Fatalf("config not applied: %+v", d.Config)
+	}
+	saved, err := LoadConfig(d.ConfigPath)
+	if err != nil {
+		t.Fatalf("config not written: %v", err)
+	}
+	if saved.IntervalSec != 300 || saved.ConfigVersion != 2 {
+		t.Fatalf("config on disk: %+v", saved)
+	}
+}
+
+// конфигурация ниже локальной отвергается: откат конфигурации запрещён,
+// прежняя остаётся в силе (то же правило, что для конфигурации из репозитория)
+func TestRunOnceIgnoresLowerConfigVersion(t *testing.T) {
+	tr := &fakeTransport{AcceptAll: true, replies: []*Response{
+		reply(200, `{"device_code":"KR-ABCD","credential":"krt1_0000dead","state":"approved"}`),
+		reply(200, `{"accepted":[],"state":"active",`+
+			`"config":{"fleet_id":"krot-office","config_version":1,"interval_sec":300,"offline_after_sec":600,`+
+			`"modules":["base"],"endpoints":["https://krot.test"],"panel":"https://krot.test","channel":"stable"}}`),
+	}}
+	d := testDeps(t, tr)
+	d.Config = &api.ConfigDoc{ConfigVersion: 2, IntervalSec: 7200}
+	d.ConfigPath = filepath.Join(filepath.Dir(d.StatePath), "config.json")
+	if err := RunOnce(d); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if d.Config.ConfigVersion != 2 || d.Config.IntervalSec != 7200 {
+		t.Fatalf("config rolled back: %+v", d.Config)
+	}
+	if _, err := LoadConfig(d.ConfigPath); err == nil {
+		t.Fatal("rejected config written to disk")
+	}
+}
+
+// невалидная конфигурация (http-адрес) отвергается: прежняя конфигурация
+// остаётся в силе, причина уходит в журнал
+func TestRunOnceIgnoresInvalidConfigFromResponse(t *testing.T) {
+	tr := &fakeTransport{AcceptAll: true, replies: []*Response{
+		reply(200, `{"device_code":"KR-ABCD","credential":"krt1_0000dead","state":"approved"}`),
+		reply(200, `{"accepted":[],"state":"active",`+
+			`"config":{"fleet_id":"krot-office","config_version":5,"interval_sec":300,"offline_after_sec":600,`+
+			`"modules":["base"],"endpoints":["http://krot.test"],"panel":"https://krot.test","channel":"stable"}}`),
+	}}
+	d := testDeps(t, tr)
+	d.ConfigPath = filepath.Join(filepath.Dir(d.StatePath), "config.json")
+	if err := RunOnce(d); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if d.Config.ConfigVersion != 1 || d.Config.IntervalSec != 7200 {
+		t.Fatalf("invalid config applied: %+v", d.Config)
+	}
+}
+
 // запрос лотка «обновить агент» поднимает прогон раньше интервала: интервал
 // репорта 2 ч, и флаг не должен ждать его конца
 func TestRunLoopActsOnTrayRequest(t *testing.T) {

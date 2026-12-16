@@ -13,8 +13,9 @@ type Session = { login: string; role: string };
 
 const FORM = "grid max-w-[620px] grid-cols-[minmax(180px,max-content)_1fr] items-center gap-x-4 gap-y-3";
 
-// Конфигурация публикуется сервером: панель отправляет тело, сервер проверяет
-// и подписывает ключом config (spec §4). Секретов в теле нет.
+// Конфигурация живёт на сервере: панель задаёт её в этом разделе, сервер
+// сохраняет и отдаёт агенту с каждым репортом (план переезда 2026-12-16).
+// Публикация в git — переходный шаг, если на сервере задан токен.
 export function Config(props: { session: Session }) {
   const [current, setCurrent] = useState<{ config_version: number; published_by: string; config?: ConfigDoc } | null>(null);
   const [state, setState] = useState<"loading" | "ok">("loading");
@@ -66,7 +67,7 @@ export function Config(props: { session: Session }) {
   return (
     <>
       <ErrNote err={err} />
-      <PanelCard title="Опубликованная конфигурация" hint="агент принимает её по подписи ключа config; версия строго растёт">
+      <PanelCard title="Текущая конфигурация" hint="агент получает её при каждом репорте; версия строго растёт">
         {current && current.config ? (
           <>
             <div className="fs-xs text-muted-foreground mb-3">
@@ -77,7 +78,7 @@ export function Config(props: { session: Session }) {
             </pre>
           </>
         ) : (
-          <Empty text="конфигурации ещё нет" hint="первая публикация задаёт интервал, модули и адреса" />
+          <Empty text="конфигурации ещё нет" hint="первое сохранение задаёт интервал, модули и адреса" />
         )}
       </PanelCard>
 
@@ -103,7 +104,7 @@ export function Config(props: { session: Session }) {
               onChange={(e) => setDoc({ ...doc, config_version: Number(e.target.value) || 0 })}
             />
             <Label htmlFor="cint" className="fs-xs">
-              интервал репорта (секунд)
+              как часто агент отправляет данные (секунд)
             </Label>
             <Input
               id="cint"
@@ -172,11 +173,11 @@ export function Config(props: { session: Session }) {
           <div className="flex flex-wrap items-center gap-3 pt-5">
             {can ? (
               <>
-                <Button onClick={publish}>опубликовать версию {doc.config_version}</Button>
-                <span className="fs-xs text-muted-foreground">версия должна быть выше опубликованной</span>
+                <Button onClick={publish}>сохранить версию {doc.config_version}</Button>
+                <span className="fs-xs text-muted-foreground">версия должна быть выше текущей</span>
               </>
             ) : (
-              <div className="fs-xs text-muted-foreground">публикация — только для оператора</div>
+              <div className="fs-xs text-muted-foreground">изменение конфигурации — только для оператора</div>
             )}
           </div>
         </PanelCard>

@@ -159,6 +159,7 @@ func deps(dir string) (*agent.Deps, error) {
 		StatePath:    agent.StatePath(dir),
 		QueuePath:    agent.QueuePath(dir),
 		StatusPath:   agent.StatusPath(dir),
+		ConfigPath:   agent.ConfigPath(dir),
 		Transport:    &agent.HTTPTransport{Base: base},
 		Hostname:     osHostname(),
 		Collect:      agent.CollectRaw,

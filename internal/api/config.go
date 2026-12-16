@@ -9,8 +9,9 @@ import (
 	"github.com/ZaininDH/krot/internal/store"
 )
 
-// ConfigDoc — конфигурация флота (spec §4). Она публикуется публично:
-// секретов в ней нет, единственный смысл — подпись.
+// ConfigDoc — конфигурация флота (spec §4). Живёт на сервере и приходит
+// агенту с ответом на репорт (план переезда 2026-12-16); публикация в
+// публичный репозиторий — переходный шаг, секрета в теле нет.
 type ConfigDoc struct {
 	FleetID       string   `json:"fleet_id"`
 	ConfigVersion int      `json:"config_version"`
@@ -125,25 +126,28 @@ func (s *Server) publishConfig(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, toAPI(err))
 		return
 	}
-	sig, err := s.signConfig(body)
-	if err != nil {
-		WriteError(w, r, toAPI(err))
-		return
-	}
-	if s.publisher == nil {
-		WriteError(w, r, ErrReleaseUnavailable.WithMessage("публикация не настроена: GitHub-токен не задан"))
-		return
-	}
-	// тело и подпись: два файла, один автор (spec §4)
-	if err := s.publisher.Publish("config.json", body,
-		"config v"+itoa(doc.ConfigVersion)+" by "+user.Login, user.Login); err != nil {
-		WriteError(w, r, ErrReleaseUnavailable.WithMessage("публикация config.json: "+err.Error()))
-		return
-	}
-	if err := s.publisher.Publish("config.sig", []byte(sig),
-		"config signature v"+itoa(doc.ConfigVersion), user.Login); err != nil {
-		WriteError(w, r, ErrReleaseUnavailable.WithMessage("публикация config.sig: "+err.Error()))
-		return
+	// Конфигурация живёт на сервере: она сохраняется в базу и приходит агенту
+	// с ответом на репорт (план переезда 2026-12-16). Публикация в git —
+	// переходный шаг для агентов, читающих репозиторий: если издатель
+	// настроен, тело и подпись уходят и туда.
+	var sig string
+	if s.publisher != nil {
+		sig, err = s.signConfig(body)
+		if err != nil {
+			WriteError(w, r, toAPI(err))
+			return
+		}
+		// тело и подпись: два файла, один автор (spec §4)
+		if err := s.publisher.Publish("config.json", body,
+			"config v"+itoa(doc.ConfigVersion)+" by "+user.Login, user.Login); err != nil {
+			WriteError(w, r, ErrReleaseUnavailable.WithMessage("публикация config.json: "+err.Error()))
+			return
+		}
+		if err := s.publisher.Publish("config.sig", []byte(sig),
+			"config signature v"+itoa(doc.ConfigVersion), user.Login); err != nil {
+			WriteError(w, r, ErrReleaseUnavailable.WithMessage("публикация config.sig: "+err.Error()))
+			return
+		}
 	}
 	if err := s.st.SaveConfigState(doc.ConfigVersion, body, user.Login); err != nil {
 		WriteError(w, r, toAPI(err))
@@ -151,7 +155,11 @@ func (s *Server) publishConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	s.event(w, r, store.Event{Type: "config_published", Actor: user.Login,
 		Payload: simpleJSON(map[string]any{"version": doc.ConfigVersion, "endpoints": doc.Endpoints})})
-	WriteJSON(w, r, map[string]any{"config_version": doc.ConfigVersion, "signature": sig})
+	resp := map[string]any{"config_version": doc.ConfigVersion}
+	if sig != "" {
+		resp["signature"] = sig
+	}
+	WriteJSON(w, r, resp)
 }
 
 // signConfig — подпись ключом роли config; проверка проходит цепочкой root

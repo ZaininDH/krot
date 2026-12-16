@@ -282,6 +282,50 @@ func httptestHealthz(t *testing.T, srv *Server) *httptest.ResponseRecorder {
 
 // TestReportUpdatesHostname: имя машины на сайте live-свойство репорта —
 // переименовали хост, следующий репорт обновляет hostname в строке устройства.
+// Конфиг приходит агенту с ответом на репорт (план переезда 2026-12-16):
+// при каждой отправке агент получает актуальную конфигурацию — интервал,
+// адреса, модули — без отдельного запроса.
+func TestReportCarriesConfig(t *testing.T) {
+	srv, st := newAgentServer(t, nil)
+	w := postAgent(t, srv, "/api/v1/enroll", sampleEnroll, "", "203.0.113.9")
+	if w.Code != 200 {
+		t.Fatalf("enroll: %d %s", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	cred := strings.Trim(strings.Split(strings.Split(body, `"credential":"`)[1], `"`)[0], `"`)
+	code := strings.Split(strings.Split(body, `"device_code":"`)[1], `"`)[0]
+	dev, err := st.DeviceByCode(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Approve(dev.ID, "2026-12-02T10:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+
+	// без опубликованного конфига ответ его не содержит
+	w = postAgent(t, srv, "/api/v1/report", wrap(reportBody), cred, "203.0.113.9")
+	if w.Code != 200 {
+		t.Fatalf("report: %d %s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), `"config"`) {
+		t.Fatalf("config in response without published config: %s", w.Body.String())
+	}
+
+	cfg := `{"fleet_id":"krot-office","config_version":3,"interval_sec":300,"offline_after_sec":600,` +
+		`"modules":["base"],"endpoints":["https://krot.zaininlab.ru"],"panel":"https://krot.zaininlab.ru",` +
+		`"channel":"stable"}`
+	if err := st.SaveConfigState(3, []byte(cfg), "boss"); err != nil {
+		t.Fatal(err)
+	}
+	w = postAgent(t, srv, "/api/v1/report", wrap(reportBody), cred, "203.0.113.9")
+	if w.Code != 200 {
+		t.Fatalf("report: %d %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), `"config"`) || !strings.Contains(w.Body.String(), `"interval_sec":300`) {
+		t.Fatalf("response carries no config: %s", w.Body.String())
+	}
+}
+
 func TestReportUpdatesHostname(t *testing.T) {
 	srv, st := newAgentServer(t, nil)
 

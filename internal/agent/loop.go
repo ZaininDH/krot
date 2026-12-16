@@ -45,10 +45,13 @@ const DefaultInterval = 7200 * time.Second
 // Deps — всё, что нужно циклу: состояние, очередь, транспорт, collector и
 // часы. Collector и часы подставляемые: цикл проверяется на Linux.
 type Deps struct {
-	State        *State
-	StatePath    string
-	QueuePath    string
-	StatusPath   string
+	State      *State
+	StatePath  string
+	QueuePath  string
+	StatusPath string
+	// ConfigPath: конфигурация, принятая с сервера (план переезда
+	// 2026-12-16). Пустой путь — конфигурация не сохраняется на диск.
+	ConfigPath   string
 	Transport    Transport
 	Hostname     string
 	Collect      func() ([]byte, error)
@@ -170,6 +173,12 @@ func RunOnce(d *Deps) error {
 		// состояние одобрения приходит в ответе на репорт: лоток показывает
 		// pending/active/blocked. На диске состояние одобрения не пишется
 		d.State.State = s
+	}
+	if res.Code == "" {
+		// конфигурация приходит с каждым репортом (план переезда 2026-12-16):
+		// интервал, модули и канал действуют со следующего прогона, адрес
+		// сервера переключается на приоритетный из нового списка
+		d.applyResponseConfig(res.Data["config"])
 	}
 	if IsStop(res) {
 		d.Stopped = true

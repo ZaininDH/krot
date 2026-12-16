@@ -429,6 +429,32 @@ func TestConfigPublishMonotonic(t *testing.T) {
 	}
 }
 
+// Конфигурация задаётся на сервере: публикация без GitHub-издателя сохраняет
+// конфиг в базу (план переезда 2026-12-16: конфиг живёт на сервере, агент
+// получает его при каждом репорте; git-публикация — переходный шаг).
+func TestPublishConfigWithoutPublisher(t *testing.T) {
+	srv, st := newTestServer(t)
+	addUser(t, st, "boss", "secret-word-1", "operator")
+	session, csrf := loginAs(t, srv, "boss", "secret-word-1")
+
+	good := `{"fleet_id":"krot-office","config_version":1,"interval_sec":7200,"offline_after_sec":10800,` +
+		`"modules":["base","cpu"],"endpoints":["https://krot.zaininlab.ru"],"panel":"https://krot.zaininlab.ru",` +
+		`"channel":"stable"}`
+	w := postAs(t, srv, "/api/v1/config", good, session, csrf)
+	if w.Code != 200 {
+		t.Fatalf("publish v1 without publisher: %d %s", w.Code, w.Body.String())
+	}
+	w = getAs(t, srv, "/api/v1/config", session)
+	if !strings.Contains(w.Body.String(), `"config_version":1`) {
+		t.Fatalf("config not saved: %s", w.Body.String())
+	}
+	// версия по-прежнему строго растёт
+	w = postAs(t, srv, "/api/v1/config", good, session, csrf)
+	if w.Code != 422 {
+		t.Fatalf("same version published: %d %s", w.Code, w.Body.String())
+	}
+}
+
 type fakePublisher struct{ published map[string]string }
 
 func (f fakePublisher) Publish(path string, body []byte, message, author string) error {
