@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>krot — установка агента</title>
+<style>
+  /* палитра панели krot (web/src/index.css :root) */
+  :root {
+    --bg: #16171a; --card: #1c1d20; --secondary: #222427; --accent: #2a2c30;
+    --text: #d6d8dc; --muted: #8d9096; --border: #2c2e32; --input: #3a3c40;
+    --primary: #6f8fc4; --on-primary: #10131a;
+    --online: #7fb387; --offline: #d4817b; --warn: #cfa06a; --link: #9db6d8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 13px/1.5 "Segoe UI", system-ui, sans-serif;
+    padding: 20px 22px; user-select: none;
+  }
+  h1 { font-size: 16px; font-weight: 600; letter-spacing: .01em; }
+  h1 .ot { color: var(--primary); }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .ver { font: 11px Consolas, monospace; color: var(--muted); margin-left: 8px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 15px 16px; margin-top: 14px;
+  }
+  .card h2 {
+    font-size: 11px; font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .06em; margin-bottom: 10px;
+  }
+  .row { display: flex; justify-content: space-between; gap: 14px; padding: 4px 0; }
+  .row .k { color: var(--muted); flex-shrink: 0; }
+  .row .v { font-family: Consolas, "JetBrains Mono", monospace; text-align: right; word-break: break-all; }
+  .ok { color: var(--online); } .bad { color: var(--offline); } .warn { color: var(--warn); }
+  input[type=text] {
+    width: 100%; background: var(--bg); color: var(--text);
+    border: 1px solid var(--input); border-radius: 8px; padding: 8px 10px;
+    font: 13px Consolas, monospace;
+  }
+  input[type=text]:focus { outline: none; border-color: var(--primary); }
+  .btns { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  button {
+    border-radius: 8px; padding: 8px 15px; font: 600 13px "Segoe UI", sans-serif;
+    border: 1px solid var(--border); background: var(--secondary); color: var(--text);
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+  button.primary:hover:not(:disabled) { filter: brightness(1.1); background: var(--primary); }
+  button.danger:hover:not(:disabled) { border-color: var(--offline); color: var(--offline); }
+  .spacer { margin-left: auto; }
+  #opline { margin-top: 12px; font-size: 13px; color: var(--muted); min-height: 20px; }
+  #opline.busy { color: var(--warn); }
+  #log {
+    font: 11.5px/1.6 Consolas, monospace; color: var(--muted);
+    margin-top: 8px; white-space: pre-wrap; border-top: 1px solid var(--border);
+    padding-top: 8px;
+  }
+</style>
+</head>
+<body>
+<h1>kr<span class="ot">ot</span> — установка агента<span class="ver" id="ver"></span></h1>
+<div class="sub">ставит агента с сервера krot и чинит установку: обновление, перезапуск службы, удаление</div>
+
+<div class="card">
+  <h2>Состояние</h2>
+  <div class="row"><span class="k">Сервер</span><span class="v" id="r-server">получаю…</span></div>
+  <div class="row"><span class="k">Агент</span><span class="v" id="r-agent">—</span></div>
+  <div class="row"><span class="k">Служба</span><span class="v" id="r-service">—</span></div>
+  <div class="row"><span class="k">Машина</span><span class="v" id="r-machine">—</span></div>
+  <div class="row"><span class="k">Канал</span><span class="v" id="r-channel">—</span></div>
+</div>
+
+<div class="card">
+  <h2>Действия</h2>
+  <input type="text" id="server" spellcheck="false" placeholder="https://krot.zaininlab.ru">
+  <div class="btns">
+    <button class="primary" id="b-install">Установить агент</button>
+    <button id="b-restart">Перезапустить службу</button>
+    <button class="danger" id="b-remove">Удалить агента</button>
+    <button class="spacer" id="b-close">Закрыть</button>
+  </div>
+  <div id="opline"></div>
+  <div id="log"></div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let serverInit = false;
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"]/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+function fmtReport(t) {
+  if (!t) return "—";
+  return t.replace("T", " ").replace(/\+.*$|Z$/, "") + " UTC";
+}
+
+function render(s) {
+  $("ver").textContent = s.version ? "v" + s.version : "";
+  if (!serverInit) { $("server").value = s.server || ""; serverInit = true; }
+
+  $("r-server").innerHTML = s.serverOK
+    ? '<span class="ok">связь есть</span>' + (s.fleet ? " · " + esc(s.fleet) : "")
+    : '<span class="bad">нет связи</span>';
+
+  if (!s.admin) {
+    $("r-agent").innerHTML = '<span class="warn">нет прав администратора — перезапусти инсталлятор от админа</span>';
+  } else if (s.installed) {
+    $("r-agent").innerHTML = '<span class="ok">установлен</span>' + (s.agentVersion ? " · " + esc(s.agentVersion) : "");
+  } else {
+    $("r-agent").innerHTML = '<span class="muted">не установлен</span>';
+  }
+
+  if (!s.serviceInstalled) {
+    $("r-service").innerHTML = '<span class="muted">не установлена</span>';
+  } else if (s.serviceRunning) {
+    $("r-service").innerHTML = '<span class="ok">работает</span>';
+  } else {
+    $("r-service").innerHTML = '<span class="bad">остановлена</span>';
+  }
+
+  let machine = '<span class="muted">—</span>';
+  if (s.code) {
+    machine = esc(s.code);
+    if (s.state) {
+      const cls = s.state === "active" ? "ok" : s.state === "blocked" ? "bad" : "warn";
+      machine += ' · <span class="' + cls + '">' + esc(s.state) + "</span>";
+    }
+    machine += " · репорт " + esc(fmtReport(s.lastReport));
+    if (s.queue > 0) machine += " · очередь " + s.queue;
+    if (s.reason) machine += ' · <span class="bad">' + esc(s.reason) + "</span>";
+  }
+  $("r-machine").innerHTML = machine;
+
+  $("r-channel").textContent = s.latestVersion ? "последняя версия " + s.latestVersion : "—";
+
+  $("b-install").textContent = (s.installed || s.serviceInstalled) ? "Обновить агент" : "Установить агент";
+  const busy = !!s.busyOp;
+  $("b-install").disabled = busy || !s.admin;
+  $("b-restart").disabled = busy || !s.admin || !s.serviceInstalled;
+  $("b-remove").disabled = busy || !s.admin || !s.installed;
+
+  const line = $("opline");
+  line.textContent = s.opResult || "";
+  line.className = busy ? "busy" : "";
+  $("log").textContent = (s.log || []).join("\n");
+}
+
+async function refresh() {
+  try {
+    render(await window.getStatus());
+  } catch (e) {
+    /* окно закрывается — молчим */
+  }
+}
+
+async function call(name) {
+  try { await window[name](); } catch (e) {
+    $("opline").textContent = String(e && e.message ? e.message : e);
+  }
+}
+
+$("b-install").onclick = () => call("install");
+$("b-restart").onclick = () => call("restart");
+$("b-remove").onclick = () => {
+  if (confirm("Удалить агента? Служба и автозапуск будут сняты, данные (agent.json, очередь снимков) останутся.")) {
+    call("uninstall");
+  }
+};
+$("b-close").onclick = () => call("closeApp");
+$("server").onchange = async () => {
+  const v = $("server").value.trim();
+  if (v) {
+    try { await window.setServer(v); } catch (e) { /* покажем при следующем опросе */ }
+  }
+};
+
+setInterval(refresh, 2000);
+refresh();
+</script>
+</body>
+</html>
