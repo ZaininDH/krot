@@ -24,3 +24,4 @@ bin/
 *.exe
 /krot-agent
 /krot-agent.exe
+/krot-setup
