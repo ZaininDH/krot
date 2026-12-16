@@ -1,0 +1,604 @@
+//go:build windows
+
+package main
+
+// krot-setup — инсталлятор агента krot с окном и статусом (план
+// 2026-12-16): установка свежего агента с сервера, обновление существующей
+// установки, перезапуск и снятие службы, состояние машины в реальном времени.
+//
+// Реализация — прямые вызовы user32/shell32/gdi32 по образцу лотка агента:
+// CGO_ENABLED=0, без манифеста Common Controls, окно фиксированного размера.
+// Долгие операции (скачивание, служба) идут в горутине; интерфейс не
+// блокируется, результат приходит сообщением в оконную процедуру.
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"github.com/ZaininDH/krot/internal/agent"
+	"github.com/ZaininDH/krot/internal/setup"
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+)
+
+// Version задаётся при сборке: -ldflags "-X main.Version=1.0.0"
+var Version = "dev"
+
+const defaultServer = "https://krot.zaininlab.ru"
+
+var (
+	user32   = windows.NewLazySystemDLL("user32.dll")
+	shell32  = windows.NewLazySystemDLL("shell32.dll")
+	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
+	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+
+	procGetModuleHandleW    = kernel32.NewProc("GetModuleHandleW")
+	procRegisterClassExW    = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW     = user32.NewProc("CreateWindowExW")
+	procDefWindowProcW      = user32.NewProc("DefWindowProcW")
+	procGetMessageW         = user32.NewProc("GetMessageW")
+	procTranslateMessage    = user32.NewProc("TranslateMessage")
+	procDispatchMessageW    = user32.NewProc("DispatchMessageW")
+	procPostQuitMessage     = user32.NewProc("PostQuitMessage")
+	procPostMessageW        = user32.NewProc("PostMessageW")
+	procDestroyWindow       = user32.NewProc("DestroyWindow")
+	procSetWindowTextW      = user32.NewProc("SetWindowTextW")
+	procGetWindowTextW      = user32.NewProc("GetWindowTextW")
+	procGetWindowTextLength = user32.NewProc("GetWindowTextLengthW")
+	procEnableWindow        = user32.NewProc("EnableWindow")
+	procSendMessageW        = user32.NewProc("SendMessageW")
+	procSetTimer            = user32.NewProc("SetTimer")
+	procKillTimer           = user32.NewProc("KillTimer")
+	procMessageBoxW         = user32.NewProc("MessageBoxW")
+	procAdjustWindowRectEx  = user32.NewProc("AdjustWindowRectEx")
+	procCreateFontW         = gdi32.NewProc("CreateFontW")
+	procShellExecuteW       = shell32.NewProc("ShellExecuteW")
+)
+
+// коды сообщений и флаги (winuser.h / windef.h)
+const (
+	wmCreate  = 0x0001
+	wmDestroy = 0x0002
+	wmClose   = 0x0010
+	wmCommand = 0x0111
+	wmTimer   = 0x0113
+	wmSetFont = 0x0030
+	wmAppDone = 0x8001 // воркер закончил: обновить интерфейс
+	wmAppSnap = 0x8002 // снимок состояния готов
+
+	wsChild    = 0x40000000
+	wsVisible  = 0x10000000
+	wsBorder   = 0x00800000
+	wsVscroll  = 0x00200000
+	wsCaption  = 0x00C00000
+	wsSysmenu  = 0x00080000
+	wsMinimize = 0x00020000
+	wsTabstop  = 0x00010000
+
+	esAutohscroll = 0x0080
+	esMultiline   = 0x0004
+	esReadonly    = 0x0800
+	esAutovscroll = 0x0040
+
+	mbYesno      = 0x0004
+	mbIconQ      = 0x0020
+	idYes        = 6
+	swShowNormal = 1
+
+	timerID = 1
+)
+
+// идентификаторы элементов управления
+const (
+	idServerEdit = 100
+	idBtnInstall = 101
+	idBtnRestart = 102
+	idBtnRemove  = 103
+	idBtnClose   = 104
+)
+
+// состояние приложения: общий раздел UI-потока и воркеров
+type appState struct {
+	mu        sync.Mutex
+	busyOp    bool            // идёт установка/обновление/перезапуск/удаление
+	busySnap  bool            // идёт снимок состояния
+	snap      *setup.Snapshot // последний снимок
+	opResult  string          // результат последней операции
+	lastLines []string        // журнал операций (хвост)
+}
+
+var (
+	state                                                       appState
+	hwndMain                                                    uintptr
+	hwndServerEdit, hwndStatusEdit, hwndProgress                uintptr
+	hwndBtnInstall, hwndBtnRestart, hwndBtnRemove, hwndBtnClose uintptr
+	hFont                                                       uintptr
+)
+
+func main() {
+	// оконный цикл живёт на одной нити: Go не должен переносить её между нитями ОС
+	runtime.LockOSThread()
+	// без прав администратора перезапускаем себя с UAC-запросом; отказ или
+	// повторный запуск без прав — работаем как есть: статус видно, операции
+	// ответят «нужны права администратора»
+	if !setup.NewMachine().IsAdmin() && !hasFlag("--elevated") {
+		if elevate(initialServer()) {
+			os.Exit(0)
+		}
+	}
+	run()
+}
+
+// argValue — значение аргумента вида --name value.
+func argValue(name string) string {
+	argv := os.Args[1:]
+	for i := 0; i+1 < len(argv); i++ {
+		if argv[i] == name {
+			return argv[i+1]
+		}
+	}
+	return ""
+}
+
+func hasFlag(name string) bool {
+	for _, a := range os.Args[1:] {
+		if a == name {
+			return true
+		}
+	}
+	return false
+}
+
+// initialServer — адрес сервера: аргумент командной строки → реестр → дефолт.
+func initialServer() string {
+	if v := argValue("--server"); v != "" {
+		return v
+	}
+	if v, err := readServerReg(); err == nil && v != "" {
+		return v
+	}
+	return defaultServer
+}
+
+// elevate: перезапуск себя от администратора (ShellExecuteW runas).
+// Возвращает true, если перезапуск запущен — текущий процесс выходит.
+func elevate(server string) bool {
+	exe, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	params := "--elevated --server " + server
+	r, _, _ := procShellExecuteW.Call(0,
+		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("runas"))),
+		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(exe))),
+		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(params))),
+		0, uintptr(swShowNormal))
+	return r > 32
+}
+
+func run() {
+	server := initialServer()
+
+	hInst, _, _ := procGetModuleHandleW.Call(0)
+	cls := windows.StringToUTF16Ptr("krot-setup-window")
+	wc := wndClassEx{
+		size:      uint32(unsafe.Sizeof(wndClassEx{})),
+		wndProc:   syscall.NewCallback(wndProc),
+		hInstance: hInst,
+		class:     cls,
+	}
+	if r, _, _ := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
+		fmt.Fprintln(os.Stderr, "krot-setup: класс окна не зарегистрирован")
+		os.Exit(1)
+	}
+
+	// размер окна: клиентская область 624×480, рамка Windows прибавит свою
+	const cw, ch = 624, 480
+	style := wsCaption | wsSysmenu | wsMinimize
+	var rc rect = rect{right: cw, bottom: ch}
+	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&rc)), uintptr(style), 0, 0)
+
+	hFont = createFont()
+
+	title := "krot — установка агента"
+	if Version != "dev" {
+		title += " (" + Version + ")"
+	}
+	hwnd, _, _ := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(cls)),
+		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(title))),
+		uintptr(style), 0, 0,
+		uintptr(int32(rc.right)-int32(rc.left)), uintptr(int32(rc.bottom)-int32(rc.top)),
+		0, 0, hInst, 0)
+	if hwnd == 0 {
+		fmt.Fprintln(os.Stderr, "krot-setup: окно не создано")
+		os.Exit(1)
+	}
+	hwndMain = hwnd
+	createControls(hwnd, server)
+
+	procSetTimer.Call(hwnd, uintptr(timerID), 2000, 0)
+	refreshSnapshot()
+
+	for {
+		var m msg
+		ret, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if ret == 0 || ret == ^uintptr(0) {
+			break
+		}
+		procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
+		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
+	}
+}
+
+// wndProc: разбор сообщений окна. Кнопки запускают операции в горутинах,
+// результат приходит сообщением wmAppDone/wmAppSnap.
+func wndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
+	switch msg {
+	case wmCommand:
+		id := wParam & 0xFFFF
+		switch id {
+		case idBtnInstall:
+			// инструмент собирается в потоке интерфейса: адрес сервера
+			// читается из поля ввода, это не работа воркера
+			tool := makeTool()
+			runOperation("установка/обновление", func() error { return tool.Update() })
+		case idBtnRestart:
+			tool := makeTool()
+			runOperation("перезапуск службы", func() error { return tool.Restart() })
+		case idBtnRemove:
+			r, _, _ := procMessageBoxW.Call(hwnd,
+				uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(
+					"Удалить агента? Служба и автозапуск будут сняты, данные (agent.json, очередь снимков) останутся."))),
+				uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("krot"))),
+				uintptr(mbYesno|mbIconQ))
+			if r == uintptr(idYes) {
+				tool := makeTool()
+				runOperation("удаление агента", func() error { return tool.Uninstall() })
+			}
+		case idBtnClose:
+			procDestroyWindow.Call(hwnd)
+		}
+		return 0
+	case wmTimer:
+		if wParam&0xFFFF == timerID {
+			refreshSnapshot()
+		}
+		return 0
+	case wmAppDone:
+		state.mu.Lock()
+		res := state.opResult
+		state.mu.Unlock()
+		setButtonsEnabled(true)
+		if res != "" {
+			setEdit(hwndProgress, res)
+		}
+		updateUI()
+		refreshSnapshot()
+		return 0
+	case wmAppSnap:
+		updateUI()
+		return 0
+	case wmClose:
+		procDestroyWindow.Call(hwnd)
+		return 0
+	case wmDestroy:
+		procKillTimer.Call(hwnd, uintptr(timerID))
+		procPostQuitMessage.Call(0)
+		return 0
+	}
+	ret, _, _ := procDefWindowProcW.Call(hwnd, msg, wParam, lParam)
+	return ret
+}
+
+// createControls: элементы управления и раскладка (клиент 624×480).
+func createControls(hwnd uintptr, server string) {
+	static := uint32(wsChild | wsVisible)
+	edit := uint32(wsChild | wsVisible | wsBorder | esAutohscroll)
+	statusStyle := uint32(wsChild | wsVisible | wsBorder | wsVscroll | esMultiline | esReadonly | esAutovscroll)
+	btn := uint32(wsChild | wsVisible | wsTabstop)
+
+	hwndServerEdit = mkControl(hwnd, "EDIT", "", edit, 76, 12, 532, 24, idServerEdit)
+	mkControl(hwnd, "STATIC", "Сервер:", static, 12, 16, 60, 20, 0)
+	hwndStatusEdit = mkControl(hwnd, "EDIT", "", statusStyle, 12, 46, 596, 336, 0)
+	hwndProgress = mkControl(hwnd, "STATIC", "Готов.", static, 12, 390, 596, 20, 0)
+	hwndBtnInstall = mkControl(hwnd, "BUTTON", "&Установить агент", btn, 12, 418, 180, 32, idBtnInstall)
+	hwndBtnRestart = mkControl(hwnd, "BUTTON", "&Перезапустить службу", btn, 200, 418, 180, 32, idBtnRestart)
+	hwndBtnRemove = mkControl(hwnd, "BUTTON", "&Удалить агента", btn, 388, 418, 140, 32, idBtnRemove)
+	hwndBtnClose = mkControl(hwnd, "BUTTON", "За&крыть", btn, 536, 418, 72, 32, idBtnClose)
+	for _, h := range []uintptr{hwndServerEdit, hwndStatusEdit, hwndProgress,
+		hwndBtnInstall, hwndBtnRestart, hwndBtnRemove, hwndBtnClose} {
+		if h != 0 {
+			procSendMessageW.Call(h, uintptr(wmSetFont), hFont, 1)
+		}
+	}
+	setEdit(hwndServerEdit, server)
+}
+
+func mkControl(parent uintptr, class, text string, style uint32, x, y, w, h, id uintptr) uintptr {
+	hw, _, _ := procCreateWindowExW.Call(0,
+		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(class))),
+		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(text))),
+		uintptr(style), uintptr(x), uintptr(y), uintptr(w), uintptr(h),
+		parent, id, 0, 0)
+	return hw
+}
+
+// makeTool: инструмент с адресом из поля ввода; журнал операций — в состояние.
+func makeTool() *setup.Tool {
+	server := strings.TrimSuffix(strings.TrimSpace(readServerEdit()), "/")
+	if server == "" {
+		server = defaultServer
+	}
+	return &setup.Tool{
+		Base: server,
+		HTTP: &agent.HTTPFetcher{},
+		M:    setup.NewMachine(),
+		Log:  appendLog,
+	}
+}
+
+// runOperation: долгая операция в горутине; интерфейс не блокируется.
+func runOperation(name string, fn func() error) {
+	saveServerReg(readServerEdit())
+	state.mu.Lock()
+	if state.busyOp {
+		state.mu.Unlock()
+		return
+	}
+	state.busyOp = true
+	state.opResult = name + "…"
+	state.mu.Unlock()
+	setButtonsEnabled(false)
+	setEdit(hwndProgress, state.opResult)
+	go func() {
+		// паника воркера не должна ронять окно инсталлятора
+		defer func() {
+			if r := recover(); r != nil {
+				state.mu.Lock()
+				state.busyOp = false
+				state.opResult = name + ": внутренняя ошибка — " + fmt.Sprint(r)
+				state.mu.Unlock()
+				procPostMessageW.Call(hwndMain, wmAppDone, 0, 0)
+			}
+		}()
+		err := fn()
+		state.mu.Lock()
+		state.busyOp = false
+		if err != nil {
+			state.opResult = name + ": " + err.Error()
+			appendLog(name + ": ошибка — " + err.Error())
+		} else {
+			state.opResult = name + ": готово"
+			appendLog(name + ": готово")
+		}
+		state.mu.Unlock()
+		procPostMessageW.Call(hwndMain, wmAppDone, 0, 0)
+	}()
+}
+
+// refreshSnapshot: снимок состояния в горутине (HTTP не должен ждать UI).
+func refreshSnapshot() {
+	state.mu.Lock()
+	if state.busyOp || state.busySnap {
+		state.mu.Unlock()
+		return
+	}
+	state.busySnap = true
+	state.mu.Unlock()
+	tool := makeTool() // поток интерфейса: адрес сервера из поля ввода
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				state.mu.Lock()
+				state.busySnap = false
+				state.mu.Unlock()
+				procPostMessageW.Call(hwndMain, wmAppSnap, 0, 0)
+			}
+		}()
+		snap := tool.Snapshot()
+		state.mu.Lock()
+		state.busySnap = false
+		state.snap = &snap
+		state.mu.Unlock()
+		procPostMessageW.Call(hwndMain, wmAppSnap, 0, 0)
+	}()
+}
+
+func setButtonsEnabled(on bool) {
+	for _, h := range []uintptr{hwndBtnInstall, hwndBtnRestart, hwndBtnRemove} {
+		if h != 0 {
+			procEnableWindow.Call(h, uintptr(boolTrue(on)))
+		}
+	}
+}
+
+func boolTrue(b bool) uint32 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// updateUI: текст статуса из последнего снимка; подпись кнопки установки.
+func updateUI() {
+	if hwndStatusEdit == 0 {
+		return
+	}
+	state.mu.Lock()
+	snap := state.snap
+	state.mu.Unlock()
+	setEdit(hwndStatusEdit, statusText(snap))
+	if hwndBtnInstall != 0 && snap != nil {
+		label := "&Установить агент"
+		if snap.Installed || snap.ServiceInstalled {
+			label = "&Обновить агент"
+		}
+		procSetWindowTextW.Call(hwndBtnInstall, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(label))))
+	}
+}
+
+// statusText: сводка для окна.
+func statusText(s *setup.Snapshot) string {
+	if s == nil {
+		return "Состояние ещё не получено…"
+	}
+	var b strings.Builder
+	if s.ServerOK {
+		b.WriteString("Сервер:   связь есть")
+		if s.ServerFleet != "" {
+			b.WriteString(" · парк " + s.ServerFleet)
+		}
+		b.WriteString("\n")
+	} else {
+		b.WriteString("Сервер:   нет связи или сервер не отвечает\n")
+	}
+	if s.Installed {
+		b.WriteString("Агент:    установлен")
+		if s.Status != nil && s.Status.Version != "" {
+			b.WriteString(" · " + s.Status.Version)
+		}
+		b.WriteString("\n")
+	} else {
+		b.WriteString("Агент:    не установлен\n")
+	}
+	switch {
+	case !s.ServiceInstalled:
+		b.WriteString("Служба:   не установлена\n")
+	case s.ServiceRunning:
+		b.WriteString("Служба:   работает\n")
+	default:
+		b.WriteString("Служба:   остановлена\n")
+	}
+	if s.Status != nil && s.Status.Code != "" {
+		line := "Машина:   " + s.Status.Code
+		if s.Status.State != "" {
+			line += " · " + s.Status.State
+		}
+		if s.Status.LastReport != "" {
+			line += " · репорт " + strings.TrimSuffix(s.Status.LastReport, "Z") + " UTC"
+		}
+		if s.Status.Queue > 0 {
+			line += fmt.Sprintf(" · очередь %d", s.Status.Queue)
+		}
+		if s.Status.Reason != "" {
+			line += " · " + s.Status.Reason
+		}
+		b.WriteString(line + "\n")
+	}
+	if s.LatestVersion != "" {
+		b.WriteString("Канал:    последняя версия " + s.LatestVersion + "\n")
+	}
+	state.mu.Lock()
+	n := len(state.lastLines)
+	if n > 3 {
+		n = 3
+	}
+	lines := state.lastLines
+	state.mu.Unlock()
+	if n > 0 {
+		b.WriteString("\nПоследнее:\n")
+		for _, l := range lines[len(lines)-n:] {
+			b.WriteString(l + "\n")
+		}
+	}
+	return b.String()
+}
+
+func appendLog(msg string) {
+	state.mu.Lock()
+	state.lastLines = append(state.lastLines, time.Now().UTC().Format("15:04:05")+" "+msg)
+	if len(state.lastLines) > 50 {
+		state.lastLines = state.lastLines[len(state.lastLines)-50:]
+	}
+	state.mu.Unlock()
+}
+
+// setEdit/getEdit: текст элемента управления.
+func setEdit(h uintptr, s string) {
+	if h != 0 {
+		procSetWindowTextW.Call(h, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(s))))
+	}
+}
+
+func readServerEdit() string {
+	if hwndServerEdit == 0 {
+		return ""
+	}
+	n, _, _ := procGetWindowTextLength.Call(hwndServerEdit)
+	buf := make([]uint16, n+1)
+	procGetWindowTextW.Call(hwndServerEdit, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	return windows.UTF16ToString(buf)
+}
+
+// реестр: адрес сервера запоминается для следующего запуска
+const regPath = `Software\krot\setup`
+
+func readServerReg() (string, error) {
+	k, err := registry.OpenKey(registry.CURRENT_USER, regPath, registry.QUERY_VALUE)
+	if err != nil {
+		return "", err
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue("server")
+	return v, err
+}
+
+func saveServerReg(server string) {
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, regPath, registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	_ = k.SetStringValue("server", server)
+}
+
+// createFont: Segoe UI 9pt; без манифеста общее управление рисуется
+// классическим стилем, но шрифт задаётся всем элементам.
+func createFont() uintptr {
+	negHeight := int32(-12) // lfHeight отрицательный: высота в единицах знака
+	f, _, _ := procCreateFontW.Call(
+		uintptr(negHeight), 0, 0, 0, 400, 0, 0, 0,
+		1, // DEFAULT_CHARSET
+		2, // OUT_TT_PRECIS
+		0, // CLIP_DEFAULT_PRECIS
+		5, // ANTIALIASED_QUALITY
+		0,
+		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("Segoe UI"))))
+	return f
+}
+
+type rect struct {
+	left, top, right, bottom int32
+}
+
+type wndClassEx struct {
+	size      uint32
+	style     uint32
+	wndProc   uintptr
+	cbCls     int32
+	cbWnd     int32
+	hInstance uintptr
+	hIcon     uintptr
+	hCursor   uintptr
+	hBack     uintptr
+	menu      *uint16
+	class     *uint16
+	hIconSm   uintptr
+}
+
+// msg: MSG из windef.h. Разметка Go совпадает с разметкой Windows на amd64
+type msg struct {
+	hwnd     uintptr
+	message  uint32
+	wParam   uintptr
+	lParam   uintptr
+	time     uint32
+	x, y     int32
+	reserved int32
+}

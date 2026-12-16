@@ -125,6 +125,12 @@ krot geo-update -from GeoLite2-City.mmdb
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
 ```
 
+Или через инсталлятор с окном: `https://krot.zaininlab.ru/install.exe` —
+ставит свежего агента с сервера, показывает статус машины (код, состояние,
+служба, последний репорт) и чинит установку: обновление, перезапуск службы,
+удаление. Сборка: `scripts/build-setup.sh 1.0.0`, загрузка на сервер —
+панель, раздел «Установка» (или `POST /api/v1/setup`).
+
 Скрипт качает бинарник канала `stable` из публичного `ZaininDH/krot`, сверяет
 sha256 из канала, ставит службу `krot-agent` (LocalSystem, AutoStart),
 автозапуск лотка и регистрируется на сервере. Код машины (`KR-XXXX`) присваивает
