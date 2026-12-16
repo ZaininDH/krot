@@ -233,6 +233,15 @@ set -e
 # список панели содержит релиз
 curl -fsS "$BASE/api/v1/releases" -b "$DATA/cookies" | grep -q '1.0.0'
 
+step "инсталлятор: загрузка и скачивание"
+printf 'fake-installer-e2e' > "$DATA/setup.exe"
+SC=$(curl -s -o "$DATA/setupup.json" -w '%{http_code}' -X POST "$BASE/api/v1/setup" \
+  -b "$DATA/cookies" -H "X-CSRF-Token: $CSRF" -F version=test -F "file=@$DATA/setup.exe")
+[[ $SC == 200 ]] || { cat "$DATA/setupup.json"; exit 1; }
+curl -fsS "$BASE/install.exe" -o "$DATA/setupdl.exe"
+cmp "$DATA/setupdl.exe" "$DATA/setup.exe"
+curl -fsS "$BASE/api/v1/setup" -b "$DATA/cookies" | grep -q '"uploaded":true'
+
 step "export / import"
 $BIN export "$DATA/dump.json"
 DATA2=$(mktemp -d)

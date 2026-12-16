@@ -199,6 +199,7 @@ func serve() {
 	}
 	srv.SetReleaseDir(filepath.Join(dataDir(), "releases"))
 	srv.SetRootFile(filepath.Join(dataDir(), "root.json"))
+	srv.SetSetupDir(filepath.Join(dataDir(), "setup"))
 	addr := fmt.Sprintf(":%d", *port)
 	fmt.Fprintf(os.Stderr, "krot serve на %s, данные %s\n", addr, dataDir())
 	if err := http.ListenAndServe(addr, srv.Routes()); err != nil {

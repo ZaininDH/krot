@@ -30,6 +30,9 @@ type Server struct {
 	releaseSigner func(body []byte) (string, error)
 	releaseDir    string
 	rootFile      string
+	// Каталог инсталлятора (план инсталлятора 2026-12-16): последний
+	// загруженный krot-setup.exe и его метаданные.
+	setupDir string
 }
 
 // NewServer собирает сервер. geo может быть nil: тогда гео не определяется,
@@ -52,6 +55,8 @@ func (s *Server) Routes() http.Handler {
 	// раздача релизов анонимна: агент читает канал и бинарник без credential
 	mux.Handle("GET /root.json", RateLimit(s.limiter, "release", http.HandlerFunc(s.serveRootJSON)))
 	mux.Handle("GET /releases/", RateLimit(s.limiter, "release", http.HandlerFunc(s.serveReleaseFiles)))
+	// инсталлятор агента скачивают машины по ссылке из панели
+	mux.Handle("GET /install.exe", RateLimit(s.limiter, "setup", http.HandlerFunc(s.serveInstallExe)))
 	s.registerPanel(mux)
 	s.registerAdmin(mux)
 	// панель статически: единственная сборка, отдаётся тем же бинарником

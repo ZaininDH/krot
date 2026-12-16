@@ -79,7 +79,7 @@ func ClientIP(r *http.Request) string {
 func BodyLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit := int64(model.MaxBody)
-		if r.Method == "POST" && r.URL.Path == "/api/v1/releases" {
+		if r.Method == "POST" && (r.URL.Path == "/api/v1/releases" || r.URL.Path == "/api/v1/setup") {
 			limit = releaseMaxBody
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)

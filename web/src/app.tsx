@@ -9,6 +9,7 @@ import { Registry } from "./views/registry";
 import { Users } from "./views/users";
 import { Config } from "./views/config";
 import { Releases } from "./views/releases";
+import { Setup } from "./views/setup";
 import { Badge, SkeletonRows } from "./ui";
 import { Button } from "./components/ui/button";
 import { cn } from "./lib/utils";
@@ -26,6 +27,7 @@ const NAV: [string, string][][] = [
     ["users", "Доступ"],
     ["config", "Конфигурация"],
     ["releases", "Релизы"],
+    ["setup", "Установка"],
     ["export", "Выгрузка"],
   ],
 ];
@@ -119,6 +121,7 @@ export function App() {
           {view === "users" ? <Users session={session} /> : null}
           {view === "config" ? <Config session={session} /> : null}
           {view === "releases" ? <Releases session={session} /> : null}
+          {view === "setup" ? <Setup session={session} /> : null}
           {view === "export" ? <Export /> : null}
         </main>
       </div>
