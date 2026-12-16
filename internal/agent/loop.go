@@ -116,6 +116,13 @@ func RunOnce(d *Deps) error {
 		installed, err := Update(d.Fetch, agentSources(d), Channel(d.Config), d.AgentVersion, d.ExePath, d.UnbindExe)
 		if err != nil {
 			d.log("обновление: " + err.Error())
+			// Неудавшееся обновление могло уже попросить лоток выйти: флаг
+			// ставится до замены бинарника. Если замены не случилось, флаг
+			// обязан быть снят — иначе каждый новый лоток выходит по нему до
+			// перезапуска службы (инцидент KR-NFXV, 2026-12-16)
+			if d.UpdateDir != "" {
+				_ = ClearTrayExit(d.UpdateDir)
+			}
 		}
 		if installed {
 			d.Restart = true

@@ -304,6 +304,34 @@ func TestRunOnceStateFromReport(t *testing.T) {
 	}
 }
 
+// неудавшееся обновление не должно оставлять флаг выхода лотка: unbind
+// ставит флаг до замены бинарника, и если замена не случилась, флаг обязан
+// быть снят — иначе каждый новый лоток на нём выходит (инцидент KR-NFXV
+// 2026-12-16: лоток умирал при каждом автоподъёме, пока служба не
+// перезапускали)
+func TestUpdateFailureClearsTrayExitFlag(t *testing.T) {
+	rel, rootJSON := releaseKeyring(t)
+	body := releaseBody(t, "stable", "1.1.0", "https://download.test/krot-agent.exe",
+		fmt.Sprintf("%x", sha256.Sum256([]byte(newExe))))
+	f := releaseFiles(t, rel, rootJSON, body, []byte(newExe))
+	tr := &fakeTransport{AcceptAll: true}
+	d := testDeps(t, tr)
+	d.State = &State{UUID: "11111111-1111-1111-1111-111111111111", Credential: "krt1_0000dead", Code: "KR-ABCD"}
+	d.RunUpdate = true
+	d.Fetch = f
+	// ExePath в несуществующем каталоге: writeExe падает уже после просьбы
+	// лотка выйти
+	d.ExePath = filepath.Join(t.TempDir(), "no-such-dir", "krot-agent.exe")
+	d.UpdateDir = filepath.Dir(d.StatePath)
+	d.UnbindExe = func(path string) { _ = RequestTrayExit(d.UpdateDir) }
+	if err := RunOnce(d); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if _, err := os.Stat(TrayExitPath(d.UpdateDir)); !os.IsNotExist(err) {
+		t.Fatal("обновление не удалось, а флаг выхода лотка остался: лоток не переживёт автоподъём")
+	}
+}
+
 // источники канала: сервер из конфигурации первым, GitHub запасным;
 // KROT_SOURCES переопределяет всё (план релизов 2026-12-16)
 func TestAgentSourcesServerFirst(t *testing.T) {
