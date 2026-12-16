@@ -14,6 +14,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -26,6 +27,29 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
+
+// logPath — журнал инсталлятора в %TEMP%: stderr GUI-процесса, собранного
+// без консоли, никуда не приходит, и «окно не появилось» без журнала
+// не отличить от «процесс молча упал».
+var logPath = filepath.Join(os.TempDir(), "krot-setup.log")
+
+func setupLog(format string, args ...any) {
+	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s %s\n", time.Now().Format("2006-01-02 15:04:05"), fmt.Sprintf(format, args...))
+}
+
+// fatalMsg — ошибка показывается окном: тихий выход GUI-процесса человек
+// не видит, а увидеть должен.
+func fatalMsg(text string) {
+	procMessageBoxW.Call(0,
+		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(text))),
+		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("krot-setup"))),
+		uintptr(0x10)) // MB_ICONERROR
+}
 
 // Version задаётся при сборке: -ldflags "-X main.Version=1.0.0"
 var Version = "dev"
@@ -124,13 +148,25 @@ var (
 func main() {
 	// оконный цикл живёт на одной нити: Go не должен переносить её между нитями ОС
 	runtime.LockOSThread()
+	// паника GUI-процесса без консоли молчит: стек — в журнал, человек — в окно
+	defer func() {
+		if r := recover(); r != nil {
+			buf := make([]byte, 4096)
+			n := runtime.Stack(buf, false)
+			setupLog("паника: %v\n%s", r, buf[:n])
+			fatalMsg("krot-setup: внутренняя ошибка — " + fmt.Sprint(r))
+		}
+	}()
+	setupLog("старт: pid=%d версия=%s admin=%v аргументы=%v", os.Getpid(), Version, setup.NewMachine().IsAdmin(), os.Args[1:])
 	// без прав администратора перезапускаем себя с UAC-запросом; отказ или
 	// повторный запуск без прав — работаем как есть: статус видно, операции
 	// ответят «нужны права администратора»
 	if !setup.NewMachine().IsAdmin() && !hasFlag("--elevated") {
 		if elevate(initialServer()) {
+			setupLog("перезапуск с повышением прав")
 			os.Exit(0)
 		}
+		setupLog("повышение не выполнено: продолжаем без прав администратора")
 	}
 	run()
 }
@@ -186,6 +222,7 @@ func run() {
 	server := initialServer()
 
 	hInst, _, _ := procGetModuleHandleW.Call(0)
+	appHInst = hInst
 	cls := windows.StringToUTF16Ptr("krot-setup-window")
 	wc := wndClassEx{
 		size:      uint32(unsafe.Sizeof(wndClassEx{})),
@@ -194,13 +231,16 @@ func run() {
 		class:     cls,
 	}
 	if r, _, _ := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
-		fmt.Fprintln(os.Stderr, "krot-setup: класс окна не зарегистрирован")
+		setupLog("класс окна не зарегистрирован")
+		fatalMsg("krot-setup: класс окна не зарегистрирован")
 		os.Exit(1)
 	}
 
-	// размер окна: клиентская область 624×480, рамка Windows прибавит свою
+	// размер окна: клиентская область 624×480, рамка Windows прибавит свою.
+	// WS_VISIBLE обязателен: без него окно создаётся скрытым — процесс жив,
+	// цикла сообщений не видно, окна нет (инцидент 2026-12-16)
 	const cw, ch = 624, 480
-	style := wsCaption | wsSysmenu | wsMinimize
+	style := uint32(wsCaption | wsSysmenu | wsMinimize | wsVisible)
 	var rc rect = rect{right: cw, bottom: ch}
 	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&rc)), uintptr(style), 0, 0)
 
@@ -216,11 +256,14 @@ func run() {
 		uintptr(int32(rc.right)-int32(rc.left)), uintptr(int32(rc.bottom)-int32(rc.top)),
 		0, 0, hInst, 0)
 	if hwnd == 0 {
-		fmt.Fprintln(os.Stderr, "krot-setup: окно не создано")
+		setupLog("окно не создано")
+		fatalMsg("krot-setup: окно не создано")
 		os.Exit(1)
 	}
 	hwndMain = hwnd
+	setupLog("окно создано: hwnd=%d, элементы управления", hwnd)
 	createControls(hwnd, server)
+	setupLog("элементы созданы, цикл сообщений")
 
 	procSetTimer.Call(hwnd, uintptr(timerID), 2000, 0)
 	refreshSnapshot()
@@ -234,6 +277,7 @@ func run() {
 		procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
 		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
 	}
+	setupLog("цикл сообщений завершён, выход")
 }
 
 // wndProc: разбор сообщений окна. Кнопки запускают операции в горутинах,
@@ -320,12 +364,15 @@ func createControls(hwnd uintptr, server string) {
 	setEdit(hwndServerEdit, server)
 }
 
+// appHInst — экземпляр модуля: элементы управления создаются с ним.
+var appHInst uintptr
+
 func mkControl(parent uintptr, class, text string, style uint32, x, y, w, h, id uintptr) uintptr {
 	hw, _, _ := procCreateWindowExW.Call(0,
 		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(class))),
 		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(text))),
 		uintptr(style), uintptr(x), uintptr(y), uintptr(w), uintptr(h),
-		parent, id, 0, 0)
+		parent, id, appHInst, 0)
 	return hw
 }
 
@@ -356,6 +403,7 @@ func runOperation(name string, fn func() error) {
 	state.mu.Unlock()
 	setButtonsEnabled(false)
 	setEdit(hwndProgress, state.opResult)
+	setupLog("операция: %s", name)
 	go func() {
 		// паника воркера не должна ронять окно инсталлятора
 		defer func() {
@@ -368,6 +416,7 @@ func runOperation(name string, fn func() error) {
 			}
 		}()
 		err := fn()
+		setupLog("операция %s завершена: err=%v", name, err)
 		state.mu.Lock()
 		state.busyOp = false
 		if err != nil {
