@@ -21,7 +21,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unsafe"
 
@@ -50,8 +49,6 @@ var (
 	procMessageBoxW      = user32.NewProc("MessageBoxW")
 	procGetWindowLongW   = user32.NewProc("GetWindowLongW")
 	procSetWindowLongW   = user32.NewProc("SetWindowLongW")
-	procSetWindowLongPtr = user32.NewProc("SetWindowLongPtrW")
-	procCallWindowProcW  = user32.NewProc("CallWindowProcW")
 	procSetWindowPos     = user32.NewProc("SetWindowPos")
 	procSendMessageW     = user32.NewProc("SendMessageW")
 	procLoadImageW       = user32.NewProc("LoadImageW")
@@ -68,7 +65,6 @@ const (
 
 	// стили и сообщения для безрамочного окна
 	gwlStyle        = ^uintptr(15) // -16: GWL_STYLE
-	gwlWndProc      = ^uintptr(3)  // -4: GWLP_WNDPROC
 	wsCaption       = 0x00C00000
 	wsThickFrame    = 0x00040000
 	wsMinimizeBox   = 0x00020000
@@ -77,7 +73,6 @@ const (
 	swpNosize       = 0x0001
 	swpNozorder     = 0x0004
 	swpFrameChanged = 0x0020
-	wmNccalcsize    = 0x0083
 	wmNclButtonDown = 0x00A1
 	wmSeticon       = 0x0080
 	htCaption       = 2
@@ -102,10 +97,8 @@ type appState struct {
 var (
 	state     appState
 	serverURL string
-	// appHwnd — окно webview (безрамочное, с HTML-заголовком);
-	// appOrigProc — wndproc библиотеки, который наш подкласс вызывает дальше
-	appHwnd     uintptr
-	appOrigProc uintptr
+	// appHwnd — окно webview (безрамочное, с HTML-заголовком)
+	appHwnd uintptr
 )
 
 // logPath — журнал инсталлятора в %TEMP%: у GUI-процесса без консоли
@@ -269,10 +262,13 @@ func startSnapshotLoop() {
 }
 
 // bindAll — мост Go↔JS: интерфейс зовёт window.<имя>(…), обёрнутое в промис.
+// Все обработчики — под защитой recover: паника в обработчике роняет процесс
+// молча (поток WebView2 не проходит через recover в main), а интерфейс видит
+// только «окно закрылось». Stack — в журнал, интерфейсу — ошибка.
 func bindAll(w webview.WebView) {
-	_ = w.Bind("getStatus", func() (map[string]any, error) { return statusJSON(), nil })
-	_ = w.Bind("getServer", func() (string, error) { return serverURL, nil })
-	_ = w.Bind("setServer", func(url string) (string, error) {
+	_ = w.Bind("getStatus", guardMap(func() (map[string]any, error) { return statusJSON(), nil }, "getStatus"))
+	_ = w.Bind("getServer", guard0(func() (string, error) { return serverURL, nil }, "getServer"))
+	_ = w.Bind("setServer", guard(func(url string) (string, error) {
 		url = strings.TrimSuffix(strings.TrimSpace(url), "/")
 		if url == "" {
 			return "", errors.New("пустой адрес")
@@ -281,30 +277,96 @@ func bindAll(w webview.WebView) {
 		saveServerReg(url)
 		setupLog("адрес сервера: %s", url)
 		return "ok", nil
-	})
-	_ = w.Bind("install", func() (string, error) {
+	}, "setServer"))
+	_ = w.Bind("install", guard0(func() (string, error) {
+		setupLog("кнопка: установить/обновить")
 		return startOp("установка/обновление", func() error { return makeTool().Update() }), nil
-	})
-	_ = w.Bind("restart", func() (string, error) {
+	}, "install"))
+	_ = w.Bind("restart", guard0(func() (string, error) {
+		setupLog("кнопка: перезапуск службы")
 		return startOp("перезапуск службы", func() error { return makeTool().Restart() }), nil
-	})
-	_ = w.Bind("uninstall", func() (string, error) {
+	}, "restart"))
+	_ = w.Bind("uninstall", guard0(func() (string, error) {
+		setupLog("кнопка: удалить агента")
 		return startOp("удаление агента", func() error { return makeTool().Uninstall() }), nil
-	})
-	_ = w.Bind("closeApp", func() { w.Dispatch(func() { w.Terminate() }) })
+	}, "uninstall"))
+	_ = w.Bind("closeApp", guardVoid(func() { w.Dispatch(func() { w.Terminate() }) }, "closeApp"))
 	// перетаскивание безрамочного окна: система начинается drag с точки,
-	// где JS позвал нас (mousedown на HTML-заголовке)
-	_ = w.Bind("dragWindow", func() {
+	// где JS позвал нас (mousedown на HTML-заголовке); WM_NCLBUTTONDOWN
+	// обрабатывает wndproc библиотеки (SetFocus + DefWindowProc)
+	_ = w.Bind("dragWindow", guardVoid(func() {
 		procReleaseCapture.Call()
 		procSendMessageW.Call(appHwnd, wmNclButtonDown, htCaption, 0)
-	})
-	_ = w.Bind("minimizeApp", func() { w.Dispatch(func() { procShowWindow.Call(appHwnd, swMinimize) }) })
+	}, "dragWindow"))
+	_ = w.Bind("minimizeApp", guardVoid(func() { w.Dispatch(func() { procShowWindow.Call(appHwnd, swMinimize) }) }, "minimizeApp"))
 }
 
-// setupFrameless: убираем стандартный заголовок (окно становится безрамочным,
-// клиентская площадь — всё окно), вшиваем свою иконку и ставим подкласс,
-// который гасит WM_NCCALCSIZE. Заголовок — HTML (ui.html), перетаскивание —
-// dragWindow → WM_NCLBUTTONDOWN/HTCAPTION.
+// guard — обёртка recover для обработчика с аргументом url и возвратами (значение, error).
+func guard(f func(url string) (string, error), name string) func(url string) (string, error) {
+	return func(url string) (res string, err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				setupLogPanic(name, r)
+				err = fmt.Errorf("внутренняя ошибка: %v", r)
+			}
+		}()
+		return f(url)
+	}
+}
+
+// guard0 — обёртка recover для обработчика без аргументов и возвратами (значение, error).
+func guard0(f func() (string, error), name string) func() (string, error) {
+	return func() (res string, err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				setupLogPanic(name, r)
+				err = fmt.Errorf("внутренняя ошибка: %v", r)
+			}
+		}()
+		return f()
+	}
+}
+
+// guardVoid — обёртка recover для обработчика без возврата.
+func guardVoid(f func(), name string) func() {
+	return func() {
+		defer func() {
+			if r := recover(); r != nil {
+				setupLogPanic(name, r)
+			}
+		}()
+		f()
+	}
+}
+
+// setupLogPanic — стек паники обработчика в журнал.
+func setupLogPanic(name string, r any) {
+	buf := make([]byte, 4096)
+	n := runtime.Stack(buf, false)
+	setupLog("binding %s: паника %v\n%s", name, r, buf[:n])
+}
+
+// guardMap — обёртка recover для обработчика, отдающего снимок состояния.
+func guardMap(f func() (map[string]any, error), name string) func() (map[string]any, error) {
+	return func() (m map[string]any, err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				setupLogPanic(name, r)
+				err = fmt.Errorf("внутренняя ошибка: %v", r)
+			}
+		}()
+		return f()
+	}
+}
+
+// setupFrameless: убираем стандартный заголовок стилями (без WS_CAPTION и
+// WS_THICKFRAME нелицевая область исчезает — подкласс не нужен) и вшиваем
+// свою иконку. Заголовок — HTML (ui.html); перетаскивание — dragWindow →
+// WM_NCLBUTTONDOWN/HTCAPTION, которое обрабатывает wndproc библиотеки.
+//
+// Подкласс окна раньше был — и это ломало кнопки: если SetWindowLongPtrW
+// возвращает 0 (у окна только class-proc), перехватчик гасит все сообщения,
+// до которых добирался бы wndproc библиотеки. Инцидент 2026-12-16.
 func setupFrameless(w webview.WebView) {
 	appHwnd = uintptr(w.Window())
 	if appHwnd == 0 {
@@ -316,8 +378,6 @@ func setupFrameless(w webview.WebView) {
 	procSetWindowLongW.Call(appHwnd, gwlStyle, style)
 	procSetWindowPos.Call(appHwnd, 0, 0, 0, 0, 0,
 		uintptr(swpNomove|swpNosize|swpNozorder|swpFrameChanged))
-	old, _, _ := procSetWindowLongPtr.Call(appHwnd, gwlWndProc, syscall.NewCallback(frameProc))
-	appOrigProc = old
 	// иконка: taskbar и Alt-Tab (файл .exe получает её из ресурсов сборки)
 	hInst, _, _ := procGetModuleHandle.Call(0)
 	cx, _, _ := procGetSystemMetrics.Call(smCxIcon)
@@ -327,23 +387,7 @@ func setupFrameless(w webview.WebView) {
 		procSendMessageW.Call(appHwnd, wmSeticon, 1, icon) // ICON_BIG
 		procSendMessageW.Call(appHwnd, wmSeticon, 0, icon) // ICON_SMALL
 	}
-	setupLog("безрамочное окно: style=0x%x иконка=%d подкласс=%d", style, icon, old)
-}
-
-// frameProc: WM_NCCALCSIZE → клиентская площадь равна всему окну (стандартный
-// заголовок не рисуется); остальное — wndproc библиотеки.
-func frameProc(hwnd, msg, wParam, lParam uintptr) uintptr {
-	switch msg {
-	case wmNccalcsize:
-		if wParam != 0 {
-			return 0
-		}
-	}
-	if appOrigProc == 0 {
-		return 0
-	}
-	r, _, _ := procCallWindowProcW.Call(appOrigProc, hwnd, msg, wParam, lParam)
-	return r
+	setupLog("безрамочное окно стилями: style=0x%x иконка=%d", style, icon)
 }
 
 // startOp — долгая операция в горутине; обработчик отвечает сразу, интерфейс
