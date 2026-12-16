@@ -501,6 +501,9 @@ func appendLog(msg string) {
 		state.lastLines = state.lastLines[len(state.lastLines)-50:]
 	}
 	state.mu.Unlock()
+	// шаги операций — и в файл: если процесс умрёт посреди операции,
+	// журнал покажет последний шаг до смерти (инциденты 2026-12-16)
+	setupLog("шаг: %s", msg)
 }
 
 // makeTool — инструмент с текущим адресом сервера; журнал операций — в состояние.
