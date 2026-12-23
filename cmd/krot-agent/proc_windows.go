@@ -30,11 +30,21 @@ func procImageName(pid uint32) string {
 	return strings.ToLower(windows.UTF16ToString(name[:size]))
 }
 
-// krotPath: путь принадлежит нашему софту (каталог krot, krot-install, имя
-// krot-agent). Ограничение нужно для принудительного снятия: служба под
+// krotPath: процесс — лоток нашего софта: запущен из каталогов агента
+// (Program Files\krot, ProgramData\krot, ProgramData\krot-install) или есть
+// сам агент. Ограничение нужно для принудительного снятия: служба под
 // SYSTEM не должна убивать процесс, путь которого пользователь подсунул в
-// файл pid — проверка идёт по образу процесса, а не по содержимому файла
-func krotPath(p string) bool { return strings.Contains(p, "krot") }
+// файл pid — проверка идёт по образу процесса, а не по содержимому файла.
+// «Содержит krot» было слишком широко: у инсталлятора krot-setup.exe в
+// Downloads «krot» в пути, и снятие лотка убивало окно инсталлятора посреди
+// установки (инцидент 2026-12-23: setup закрывается после «запускаю
+// установщик агента», журнал обрывается там же)
+func krotPath(p string) bool {
+	return strings.Contains(p, `\program files\krot`) ||
+		strings.Contains(p, `\programdata\krot`) ||
+		strings.HasSuffix(p, `krot-agent.exe`) ||
+		strings.HasSuffix(p, `krot-agent.exe.old`)
+}
 
 // staleTrayPIDs: процессы интерактивного сеанса, которые держат значок. Лоток
 // запускается из любого пути, и по одному «установленному» файлу его не найти:
@@ -51,12 +61,21 @@ func staleTrayPIDs(exePath string) []uint32 {
 		return nil
 	}
 	defer windows.CloseHandle(snap)
+	// pid родителя: процесс, запустивший агента, — инсталлятор, а не лоток
+	// (Installation запускает агента напрямую; снятие не должно трогать окно)
+	var parent uint32
 	var e windows.ProcessEntry32
 	e.Size = uint32(unsafe.Sizeof(e))
+	for err := windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		if e.ProcessID == me {
+			parent = e.Usage
+			break
+		}
+	}
 	var pids []uint32
 	seen := map[uint32]bool{}
 	add := func(pid uint32) {
-		if pid == 0 || pid == me || seen[pid] {
+		if pid == 0 || pid == me || pid == parent || seen[pid] {
 			return
 		}
 		seen[pid] = true

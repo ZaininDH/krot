@@ -37,6 +37,35 @@ func TestTrayKillChecksImagePath(t *testing.T) {
 	}
 }
 
+// Guard: критерий снятия — каталоги агента и сам агент, а не «везде где
+// есть krot». Инсталлятор krot-setup.exe в Downloads содержал «krot» в пути
+// и снимался TerminateProcess посреди установки (инцидент 2026-12-23).
+func TestTrayKillCriterionNotInstaller(t *testing.T) {
+	path := strings.Join([]string{"..", "..", "cmd", "krot-agent", "proc_windows.go"}, string(os.PathSeparator))
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	i := strings.Index(src, "func krotPath")
+	if i < 0 {
+		t.Fatal("krotPath не найден")
+	}
+	j := strings.Index(src[i:], "\n}")
+	if j < 0 {
+		t.Fatal("krotPath не читается")
+	}
+	block := src[i : i+j]
+	if strings.Contains(block, `strings.Contains(p, "krot")`) {
+		t.Error("критерий — голое «содержит krot»: инсталлятор в чужом каталоге снимается")
+	}
+	for _, dir := range []string{`\program files\krot`, `\programdata\krot`} {
+		if !strings.Contains(block, dir) {
+			t.Error("критерий не покрывает каталог агента: лоток из него не находится")
+		}
+	}
+}
+
 func TestTrayPIDRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	if err := SaveTrayPID(dir, 4588); err != nil {
