@@ -75,7 +75,15 @@ func (machine) HardenExeDir() error {
 	if err != nil {
 		return err
 	}
-	return windows.SetNamedSecurityInfo(installDir, windows.SE_FILE_OBJECT,
+	if err := windows.SetNamedSecurityInfo(installDir, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		nil, nil, acl, nil); err != nil {
+		return err
+	}
+	// harden не рекурсивен: DACL каталога не переписывает права существующих
+	// файлов — бинарник получает тот же явный DACL сам (иначе Windows
+	// запретит старт службы с файлом, записываемым пользователями)
+	return windows.SetNamedSecurityInfo(AgentExePath(), windows.SE_FILE_OBJECT,
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
 		nil, nil, acl, nil)
 }
