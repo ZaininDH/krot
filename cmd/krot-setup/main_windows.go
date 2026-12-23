@@ -459,12 +459,20 @@ func startOp(name string, fn func() error) string {
 		state.busyOp = false
 		if err != nil {
 			state.opResult = name + ": " + err.Error()
-			appendLog(name + ": ошибка — " + err.Error())
 		} else {
 			state.opResult = name + ": готово"
-			appendLog(name + ": готово")
 		}
 		state.mu.Unlock()
+		// appendLog сам берёт state.mu: вызов под захваченным мьютексом —
+		// самодедлок на нерентрабетном sync.Mutex. Горутина операции примерзала
+		// насмерть с захваченным мьютексом, и UI-поток вставал на следующем
+		// getStatus или клике кнопки («кнопки не работают, всё зависает»,
+		// инцидент 2026-12-23). Журнал — после освобождения.
+		if err != nil {
+			appendLog(name + ": ошибка — " + err.Error())
+		} else {
+			appendLog(name + ": готово")
+		}
 	}()
 	return "started"
 }
