@@ -20,11 +20,26 @@ import (
 // со службой. Пишется в ошибку старта: единственное, что можно прочитать
 // на чужой машине удалённо.
 func svcDiag() string {
-	out, err := exec.Command("sc.exe", "sdshow", serviceName).CombinedOutput()
-	if err != nil {
+	sd, err1 := exec.Command("sc.exe", "sdshow", serviceName).CombinedOutput()
+	qc, err2 := exec.Command("sc.exe", "qc", serviceName).CombinedOutput()
+	if err1 != nil && err2 != nil {
 		return ""
 	}
-	return "SD службы: " + strings.TrimSpace(string(out))
+	flat := func(b []byte) string {
+		lines := strings.Split(strings.TrimSpace(string(b)), "\r\n")
+		for i := range lines {
+			lines[i] = strings.TrimSpace(lines[i])
+		}
+		return strings.Join(lines, " | ")
+	}
+	parts := []string{}
+	if err1 == nil {
+		parts = append(parts, "SD: "+flat(sd))
+	}
+	if err2 == nil {
+		parts = append(parts, "конфиг: "+flat(qc))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // HardenExeDir — явный DACL каталога агента (тот же, что у установщика
