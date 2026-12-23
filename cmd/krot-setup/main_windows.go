@@ -478,34 +478,39 @@ func startOp(name string, fn func() error) string {
 }
 
 // statusJSON — всё, что показывает окно, одним снимком.
+// statusJSON — всё, что показывает окно. Локальные проверки (агент, служба,
+// статус — SCM и файлы, без сети) делаются свежими на каждый опрос: снимок
+// состояния берётся раз в 15 с и во время операции пропускается (busyOp),
+// поэтому состояние службы из него устаревало — панель показывала «остановлена»
+// для живой службы (инцидент 2026-12-23). Из снимка — только сетевые поля.
 func statusJSON() map[string]any {
 	m := setup.NewMachine()
-	state.mu.Lock()
-	snap := state.snap
 	out := map[string]any{
-		"server":   serverURL,
-		"version":  Version,
-		"admin":    m.IsAdmin(),
-		"busyOp":   state.busyOp,
-		"opResult": state.opResult,
-		"log":      tailLines(state.lastLines, 6),
+		"server":           serverURL,
+		"version":          Version,
+		"admin":            m.IsAdmin(),
+		"installed":        m.AgentInstalled(),
+		"serviceInstalled": m.ServiceInstalled(),
+		"serviceRunning":   m.ServiceRunning(),
 	}
+	if st, err := m.ReadStatus(); err == nil {
+		out["code"] = st.Code
+		out["state"] = st.State
+		out["agentVersion"] = st.Version
+		out["lastReport"] = st.LastReport
+		out["queue"] = st.Queue
+		out["reason"] = st.Reason
+	}
+	state.mu.Lock()
+	out["busyOp"] = state.busyOp
+	out["opResult"] = state.opResult
+	out["log"] = tailLines(state.lastLines, 6)
+	snap := state.snap
 	state.mu.Unlock()
 	if snap != nil {
 		out["serverOK"] = snap.ServerOK
 		out["fleet"] = snap.ServerFleet
 		out["latestVersion"] = snap.LatestVersion
-		out["installed"] = snap.Installed
-		out["serviceInstalled"] = snap.ServiceInstalled
-		out["serviceRunning"] = snap.ServiceRunning
-		if snap.Status != nil {
-			out["code"] = snap.Status.Code
-			out["state"] = snap.Status.State
-			out["agentVersion"] = snap.Status.Version
-			out["lastReport"] = snap.Status.LastReport
-			out["queue"] = snap.Status.Queue
-			out["reason"] = snap.Status.Reason
-		}
 	}
 	return out
 }
