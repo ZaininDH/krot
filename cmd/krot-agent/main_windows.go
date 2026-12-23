@@ -193,6 +193,9 @@ func platformInstall(dir string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	if err := setImagePath(dst); err != nil {
+		agent.AppendInstallLog(dir, "image path: "+err.Error())
+	}
 	if err := autostartTray(dst); err != nil {
 		agent.AppendInstallLog(dir, "автозапуск лотка: "+err.Error())
 		fmt.Fprintln(os.Stderr, "автозапуск лотка: "+err.Error())
@@ -227,6 +230,22 @@ func platformUninstall(dir string) int {
 	}
 	fmt.Println("служба снята; agent.json и очередь остались в " + dir)
 	return 0
+}
+
+// setImagePath детерминированно записывает значение ImagePath: формат «<путь>»
+// run — тот, что разбирает SCM (проверено на KR-NFXV 2026-12-23: значение с
+// литеральными обратными слэшами перед кавычками SCM не парсит и отказывает
+// в старте службы кодом 5, чистый формат в кавычках — служба стартует). Значение
+// пишется прямо в ключ службы, минуя диспетчер служб, так формат гарантирован.
+// Служба на установке остановлена, SCM читает ключ при старте.
+func setImagePath(exePath string) error {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE,
+		`SYSTEM\CurrentControlSet\Services\`+serviceName, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	return k.SetStringValue("ImagePath", `"`+exePath+`" run`)
 }
 
 func registerService(exePath string) error {
