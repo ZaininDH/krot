@@ -254,33 +254,48 @@ func run() {
 	setupLog("цикл событий завершён, выход")
 }
 
-// startSnapshotLoop — снимок состояния каждые 15 с: getStatus отдаёт данные
-// из памяти, интерфейс не ждёт сеть. Частый опрос channels упирался в
-// rate-limit сервера (429, инцидент 2026-12-16).
+// startSnapshotLoop — снимок состояния: первый сразу при старте (иначе
+// интерфейс 15 секунд показывает пустое состояние — инцидент 2026-12-23:
+// «при запуске не видит ни сервер, ни агента»), дальше каждые 15 с: getStatus
+// отдаёт данные из памяти, интерфейс не ждёт сеть. Частый опрос channels
+// упирался в rate-limit сервера (429, инцидент 2026-12-16).
 func startSnapshotLoop() {
 	go func() {
+		takeSnap()
 		t := time.NewTicker(15 * time.Second)
 		defer t.Stop()
 		for range t.C {
-			state.mu.Lock()
-			if state.busyOp || state.takingSnap {
-				state.mu.Unlock()
-				continue
-			}
-			state.takingSnap = true
-			state.mu.Unlock()
-			func() {
-				defer func() {
-					state.mu.Lock()
-					state.takingSnap = false
-					state.mu.Unlock()
-				}()
-				snap := makeTool().Snapshot()
-				state.mu.Lock()
-				state.snap = &snap
-				state.mu.Unlock()
-			}()
+			takeSnap()
 		}
+	}()
+}
+
+// takeSnap — один снимок. Паника здесь роняет процесс молча (горутина вне
+// recover в main, окно закрывается без записи в журнал), поэтому recover:
+// снимок пропускается, паника — в журнал.
+func takeSnap() {
+	defer func() {
+		if r := recover(); r != nil {
+			setupLogPanic("snapshot", r)
+		}
+	}()
+	state.mu.Lock()
+	if state.busyOp || state.takingSnap {
+		state.mu.Unlock()
+		return
+	}
+	state.takingSnap = true
+	state.mu.Unlock()
+	func() {
+		defer func() {
+			state.mu.Lock()
+			state.takingSnap = false
+			state.mu.Unlock()
+		}()
+		snap := makeTool().Snapshot()
+		state.mu.Lock()
+		state.snap = &snap
+		state.mu.Unlock()
 	}()
 }
 
