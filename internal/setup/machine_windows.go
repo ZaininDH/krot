@@ -11,7 +11,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -153,12 +152,16 @@ func (machine) ServiceInstalled() bool {
 	return true
 }
 
-// serviceState — текущее состояние службы (SC_STATUS_PROCESS_INFO = 0).
+// serviceState — текущее состояние службы. QueryServiceStatus (SERVICE_STATUS),
+// а не QueryServiceStatusEx с SERVICE_STATUS_PROCESS: в Win32 API порядок полей
+// SERVICE_STATUS_PROCESS не совпадает с SERVICE_STATUS (dwCurrentState идёт первым),
+// и чтение CurrentState из него брало не состояние, а Win32ExitCode (для запущенной
+// службы 0) — панель показывала «остановлена» для живой службы (инцидент KR-NFXV
+// 2026-12-23: sc.exe query — RUNNING, setup — остановлена). У SERVICE_STATUS
+// (dwServiceType, dwCurrentState, ...) порядок полей однозначен.
 func serviceState(h windows.Handle) (uint32, error) {
-	var st windows.SERVICE_STATUS_PROCESS
-	err := windows.QueryServiceStatusEx(h, 0,
-		(*byte)(unsafe.Pointer(&st)), uint32(unsafe.Sizeof(st)), nil)
-	if err != nil {
+	var st windows.SERVICE_STATUS
+	if err := windows.QueryServiceStatus(h, &st); err != nil {
 		return 0, err
 	}
 	return st.CurrentState, nil
