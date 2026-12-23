@@ -16,6 +16,55 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// svcDiag — дескриптор безопасности службы (sc.exe sdshow): кто что может
+// со службой. Пишется в ошибку старта: единственное, что можно прочитать
+// на чужой машине удалённо.
+func svcDiag() string {
+	out, err := exec.Command("sc.exe", "sdshow", serviceName).CombinedOutput()
+	if err != nil {
+		return ""
+	}
+	return "SD службы: " + strings.TrimSpace(string(out))
+}
+
+// HardenExeDir — явный DACL каталога агента (тот же, что у установщика
+// агента): система и администраторы — полный доступ, пользователи —
+// чтение и исполнение. Windows отказывает в старте службы, бинарник
+// которой лежит в каталоге с записью у пользователей.
+func (machine) HardenExeDir() error {
+	var entries []windows.EXPLICIT_ACCESS
+	for _, e := range []struct {
+		sidType windows.WELL_KNOWN_SID_TYPE
+		access  windows.ACCESS_MASK
+	}{
+		{windows.WinLocalSystemSid, windows.GENERIC_ALL},
+		{windows.WinBuiltinAdministratorsSid, windows.GENERIC_ALL},
+		{windows.WinBuiltinUsersSid, windows.GENERIC_READ | windows.GENERIC_EXECUTE},
+	} {
+		sid, err := windows.CreateWellKnownSid(e.sidType)
+		if err != nil {
+			return err
+		}
+		entries = append(entries, windows.EXPLICIT_ACCESS{
+			AccessPermissions: e.access,
+			AccessMode:        windows.GRANT_ACCESS,
+			Inheritance:       windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE,
+			Trustee: windows.TRUSTEE{
+				TrusteeForm:  windows.TRUSTEE_IS_SID,
+				TrusteeType:  windows.TRUSTEE_IS_UNKNOWN,
+				TrusteeValue: windows.TrusteeValueFromSID(sid),
+			},
+		})
+	}
+	acl, err := windows.ACLFromEntries(entries, nil)
+	if err != nil {
+		return err
+	}
+	return windows.SetNamedSecurityInfo(installDir, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		nil, nil, acl, nil)
+}
+
 const (
 	serviceName = "krot-agent"
 	installDir  = `C:\Program Files\krot`
@@ -109,7 +158,10 @@ func (machine) StartAgent() error {
 	}
 	defer windows.CloseServiceHandle(h)
 	if err := windows.StartService(h, 0, nil); err != nil {
-		return fmt.Errorf("запуск службы: %v", err)
+		if errno, ok := err.(windows.Errno); ok {
+			return fmt.Errorf("запуск службы: %w (код %d); %s", err, uint32(errno), svcDiag())
+		}
+		return fmt.Errorf("запуск службы: %w; %s", err, svcDiag())
 	}
 	return nil
 }

@@ -62,6 +62,10 @@ type Machine interface {
 	RunAgentUninstall() error
 	ReadStatus() (*AgentStatus, error)
 	AgentExePath() string
+	// HardenExeDir — явный DACL каталога агента: без него Windows
+	// отказывается стартовать службу (бинарник в каталоге с записью у
+	// пользователей) — инцидент KR-NFXV 2026-12-23.
+	HardenExeDir() error
 }
 
 // Tool — оркестрация инсталлятора.
@@ -196,6 +200,9 @@ func (t *Tool) Install() error {
 	if err := writeExe(t.M.AgentExePath(), raw); err != nil {
 		return err
 	}
+	if err := t.M.HardenExeDir(); err != nil {
+		t.log("DAC каталога агента: " + err.Error())
+	}
 	t.log("бинарник записан, запускаю установщик агента")
 	if err := t.M.RunAgentInstall(); err != nil {
 		return err
@@ -226,8 +233,15 @@ func (t *Tool) Update() error {
 		_ = t.M.StartAgent() // бинарник не заменён: вернуть службу в работу
 		return err
 	}
+	if err := t.M.HardenExeDir(); err != nil {
+		t.log("DAC каталога агента: " + err.Error())
+	}
 	t.log("агент " + version + " установлен, запускаю службу")
-	return t.M.StartAgent()
+	if err := t.M.StartAgent(); err != nil {
+		return err
+	}
+	t.log("служба запущена")
+	return nil
 }
 
 // Restart — перезапуск службы.

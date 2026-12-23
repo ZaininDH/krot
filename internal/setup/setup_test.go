@@ -71,6 +71,11 @@ func (m *fakeMachine) RunAgentUninstall() error {
 func (m *fakeMachine) ReadStatus() (*AgentStatus, error) { return m.status, nil }
 func (m *fakeMachine) AgentExePath() string              { return m.exePath }
 
+func (m *fakeMachine) HardenExeDir() error {
+	m.calls = append(m.calls, "harden")
+	return nil
+}
+
 func channelFor(url, version string) []byte {
 	return []byte(`{"channel":"stable","version":"` + version + `","assets":[` +
 		`{"name":"krot-agent.exe","url":"` + url + `","sha256":"` + shaHex([]byte(exeBytes)) + `","os":"windows","arch":"amd64"}]}`)
@@ -100,7 +105,7 @@ func TestInstallDownloadsWritesAndRuns(t *testing.T) {
 	if string(raw) != exeBytes {
 		t.Fatalf("бинарник на диске: %q", raw)
 	}
-	if len(m.calls) != 1 || m.calls[0] != "install" {
+	if len(m.calls) != 2 || m.calls[0] != "harden" || m.calls[1] != "install" {
 		t.Fatalf("вызовы: %v", m.calls)
 	}
 }
@@ -158,7 +163,7 @@ func TestUpdateStopsServiceBeforeReplace(t *testing.T) {
 	if err := tool.Update(); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
-	if len(m.calls) != 2 || m.calls[0] != "stop" || m.calls[1] != "start" {
+	if len(m.calls) != 3 || m.calls[0] != "stop" || m.calls[1] != "harden" || m.calls[2] != "start" {
 		t.Fatalf("порядок вызовов: %v", m.calls)
 	}
 	raw, _ := os.ReadFile(exe)
@@ -178,7 +183,7 @@ func TestUpdateFallsBackToInstall(t *testing.T) {
 	if err := tool.Update(); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
-	if len(m.calls) != 1 || m.calls[0] != "install" {
+	if len(m.calls) != 2 || m.calls[0] != "harden" || m.calls[1] != "install" {
 		t.Fatalf("без установки должен быть install: %v", m.calls)
 	}
 }

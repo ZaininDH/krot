@@ -23,4 +23,5 @@ func (machine) StopAgent() error                  { return errNotWindows }
 func (machine) RunAgentInstall() error            { return errNotWindows }
 func (machine) RunAgentUninstall() error          { return errNotWindows }
 func (machine) ReadStatus() (*AgentStatus, error) { return nil, errNotWindows }
+func (machine) HardenExeDir() error               { return errNotWindows }
 func (machine) AgentExePath() string              { return "" }
